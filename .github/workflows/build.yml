@@ -23,8 +23,8 @@ jobs:
 
       - name: Install dependencies
         run: |
-          pacman -S --noconfirm 3ds-libpng
-          curl -L https://github.com/3DSGuy/Project_CTR/releases/download/makerom-v0.19.0/makerom-v0.19.0-ubuntu_x86_64.zip -o /tmp/makerom.zip
+          dkp-pacman -S --noconfirm 3ds-libpng
+          curl -L https://github.com/3DSGuy/Project_CTR/releases/download/makerom-v0.18.4/makerom-v0.18.4-ubuntu_x86_64.zip -o /tmp/makerom.zip
           unzip /tmp/makerom.zip -d /opt/devkitpro/tools/bin
           chmod +x /opt/devkitpro/tools/bin/makerom
           curl -L https://github.com/diasurgical/bannertool/releases/download/1.2.0/bannertool.zip -o /tmp/bannertool.zip
