@@ -1,0 +1,11 @@
+build/
+.vscode/
+romfs/
+
+TODO
+
+*.smdh
+*.3dsx
+*.elf
+*.cia
+*.bin

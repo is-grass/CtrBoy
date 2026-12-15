@@ -1,0 +1,47 @@
+name: Build
+
+on:
+  push:
+    branches: main
+
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    container:
+      image: devkitpro/devkitarm:latest
+      options: --user root
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+
+      - name: Install dependencies
+        run: |
+          pacman -S --noconfirm 3ds-libpng
+          curl -L https://github.com/3DSGuy/Project_CTR/releases/download/makerom-v0.19.0/makerom-v0.19.0-ubuntu_x86_64.zip -o /tmp/makerom.zip
+          unzip /tmp/makerom.zip -d /opt/devkitpro/tools/bin
+          chmod +x /opt/devkitpro/tools/bin/makerom
+          curl -L https://github.com/diasurgical/bannertool/releases/download/1.2.0/bannertool.zip -o /tmp/bannertool.zip
+          unzip -j /tmp/bannertool.zip "linux-x86_64/bannertool" -d /opt/devkitpro/tools/bin
+          chmod +x /opt/devkitpro/tools/bin/bannertool
+
+
+      - name: Build
+        run: |
+          ./build.sh
+
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: CtrBoy build
+          path: |
+            *.cia
+            *.3dsx
+          if-no-files-found: error

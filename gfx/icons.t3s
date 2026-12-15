@@ -1,0 +1,7 @@
+--atlas -f rgba8888 -z auto
+settings_icon.png
+play_pause.png
+exit.png
+screenshot.png
+save_state.png
+load_state.png
