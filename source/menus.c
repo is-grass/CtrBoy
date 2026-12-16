@@ -22,6 +22,7 @@
 #include "str_util.h"
 #include "dir_utils.h"
 #include "t2b.h"
+#include "keyboard.h"
 
 //currently selected menu entry
 static u8 sel = 0;
@@ -208,69 +209,94 @@ void settings_menu_init(C3D_Tex *gb_tex, float *scalex, float *scaley, float *st
 void settings_menu_loop(u32 kHeld, u16 *fb, settings_t *settings, bool menu){
     static u64 dp_time;
 
-    char options[3][19] = {
+    char options[7][19] = {
         {"Dmg palette"},
         {"Screen scale"},
         {"Bios"},
+        {"Base path"},
+        {"Save path"},
+        {"State path"},
+        {"Screenshot path"}
     };
 
     //clear the screen before rendering the menu
     memset(fb, 0, 512*240*2);
-    format_text_to_buf("SETTINGS", 156, 5, 0xFFFF, 0x0000, fb, 390, 512);
+    format_text_to_buf("SETTINGS", 168, 5, 0xFFFF, 0x0000, fb, 390, 512);
+
+    format_text_to_buf("EMULATION", 164, 30, 0xFFFF, 0x0000, fb, 390, 512);
+
+    format_text_to_buf("PATHS", 180, 97, 0xFFFF, 0x0000, fb, 390, 512);
 
     //show the correct label for each setting based on it's value
     if(settings->dmg_palette == 0){
-        format_text_to_buf("DMG Green", 200, 22, 0xFFFF, 0x0000, fb, 390, 512);
+        format_text_to_buf("DMG Green", 200, 50, 0xFFFF, 0x0000, fb, 390, 512);
     }
     else if(settings->dmg_palette == 1){
-        format_text_to_buf("Pocket Grey", 200, 22, 0xFFFF, 0x0000, fb, 390, 512);
+        format_text_to_buf("Pocket Grey", 200, 50, 0xFFFF, 0x0000, fb, 390, 512);
     }
     else if(settings->dmg_palette == 2){
-        format_text_to_buf("GBC Colors", 200, 22, 0xFFFF, 0x0000, fb, 390, 512);
+        format_text_to_buf("GBC Colors", 200, 50, 0xFFFF, 0x0000, fb, 390, 512);
     }
 
     if(settings->scale == 0){
-        format_text_to_buf("160x144", 200, 31, 0xFFFF, 0x0000, fb, 390, 512);
+        format_text_to_buf("160x144", 200, 59, 0xFFFF, 0x0000, fb, 390, 512);
     }
     else if(settings->scale == 1){
-        format_text_to_buf("266x240", 200, 31, 0xFFFF, 0x0000, fb, 390, 512);
+        format_text_to_buf("266x240", 200, 59, 0xFFFF, 0x0000, fb, 390, 512);
     }
     else if(settings->scale == 2){
-        format_text_to_buf("320x240", 200, 31, 0xFFFF, 0x0000, fb, 390, 512);
+        format_text_to_buf("320x240", 200, 59, 0xFFFF, 0x0000, fb, 390, 512);
     }
 
     if(settings->bios == 0){
-        format_text_to_buf("Disabled", 200, 40, 0xFFFF, 0x0000, fb, 390, 512);
+        format_text_to_buf("Disabled", 200, 68, 0xFFFF, 0x0000, fb, 390, 512);
     }
     else if(settings->bios == 1){
-        format_text_to_buf("DMG", 200, 40, 0xFFFF, 0x0000, fb, 390, 512);
+        format_text_to_buf("DMG", 200, 68, 0xFFFF, 0x0000, fb, 390, 512);
     }
     else if(settings->bios == 2){
-        format_text_to_buf("CGB", 200, 40, 0xFFFF, 0x0000, fb, 390, 512);
+        format_text_to_buf("CGB", 200, 68, 0xFFFF, 0x0000, fb, 390, 512);
     }
 
-    //render all the settings
+    //render emulator settings
     for(u8 i=0; i<3; i++){
         if(sel == i){
-            format_text_to_buf(options[i], 10, 22+(i*9), 0xE0E0, 0x0000, fb, 390, 512);
+            format_text_to_buf(options[i], 10, 50+(i*9), 0xE0E0, 0x0000, fb, 390, 512);
         }
         else{
-            format_text_to_buf(options[i], 10, 22+(i*9), 0xFFFF, 0x0000, fb, 390, 512);
+            format_text_to_buf(options[i], 10, 50+(i*9), 0xFFFF, 0x0000, fb, 390, 512);
         }
         if(!menu && i == 2){
-            format_text_to_buf(options[i], 10, 22+(i*9), 0xB596, 0x0000, fb, 390, 512);
+            format_text_to_buf(options[i], 10, 50+(i*9), 0xB596, 0x0000, fb, 390, 512);
+        }
+    }
+
+    //render path settings
+    for(u8 i=3; i<7; i++){
+        if(sel == i){
+            format_text_to_buf(options[i], 10, 115+((i-3)*9), 0xE0E0, 0x0000, fb, 390, 512);
+        }
+        else{
+            format_text_to_buf(options[i], 10, 115+((i-3)*9), 0xFFFF, 0x0000, fb, 390, 512);
+        }
+        if(!menu && i < 6){
+            format_text_to_buf(options[i], 10, 115+((i-3)*9), 0xB596, 0x0000, fb, 390, 512);
         }
     }
 
     //scroll through the settings
-    if((kHeld & KEY_DDOWN || kHeld & KEY_CPAD_DOWN) && osGetTime() > dp_time + 200 && sel < 2){
+    if((kHeld & KEY_DDOWN || kHeld & KEY_CPAD_DOWN) && osGetTime() > dp_time + 200 && sel < 6){
         dp_time = osGetTime();
-        if(menu || (!menu && sel != 1)){
-            sel++;
+        if(!menu && sel == 1){
+            sel += 4;
         }
+        sel++;
     }
     if((kHeld & KEY_DUP || kHeld & KEY_CPAD_UP) && osGetTime() > dp_time + 200 && sel > 0){
         dp_time = osGetTime();
+        if(!menu && sel == 6){
+            sel -= 4;
+        }
         sel--;
     }
 
@@ -311,7 +337,7 @@ void settings_menu_loop(u32 kHeld, u16 *fb, settings_t *settings, bool menu){
                 break;
         }
     }
-    if((kHeld & KEY_DRIGHT || kHeld & KEY_CPAD_RIGHT) && osGetTime() > dp_time + 200){
+    else if((kHeld & KEY_DRIGHT || kHeld & KEY_CPAD_RIGHT) && osGetTime() > dp_time + 200){
         dp_time = osGetTime();
         switch (sel){
             case 0:
@@ -343,6 +369,36 @@ void settings_menu_loop(u32 kHeld, u16 *fb, settings_t *settings, bool menu){
                 }
                 break;
             
+            default:
+                break;
+        }
+    }
+    else if(kHeld & KEY_A){
+        switch (sel){
+            case 3:
+                start_keyboard(settings->base_path, sizeof(settings->base_path));
+                if(strlen(settings->base_path) == 0 || !str_startswith(settings->base_path, "sdmc:/")){
+                    snprintf(settings->base_path, sizeof(settings->base_path), "%s", "default");
+                }
+                break;
+            case 4:
+                start_keyboard(settings->save_path, sizeof(settings->save_path));
+                if(strlen(settings->save_path) == 0 || !str_startswith(settings->save_path, "sdmc:/")){
+                    snprintf(settings->save_path, sizeof(settings->save_path), "%s", "game");
+                }
+                break;
+            case 5:
+                start_keyboard(settings->state_path, sizeof(settings->state_path));
+                if(strlen(settings->state_path) == 0 || !str_startswith(settings->state_path, "sdmc:/")){
+                    snprintf(settings->state_path, sizeof(settings->state_path), "%s", "game");
+                }
+                break;
+            case 6:
+                start_keyboard(settings->screenshot_path, sizeof(settings->screenshot_path));
+                if(strlen(settings->screenshot_path) == 0 || !str_startswith(settings->screenshot_path, "sdmc:/")){
+                    snprintf(settings->screenshot_path, sizeof(settings->screenshot_path), "%s", "game");
+                }
+                break;
             default:
                 break;
         }

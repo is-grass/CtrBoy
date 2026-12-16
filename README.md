@@ -81,7 +81,7 @@ Or if you are on Windows double click `build.cmd`.
 If you get errors make shure that you have the necessary devkitPro directories in your `PATH` and you are in the repo directory.
 
 ## Planned additions
-- Allow path settings editing directly from the settings menu.
+- ~~Allow path settings editing directly from the settings menu.~~ *(Added)*
 - Add a recently played list.
 
 ## Credits

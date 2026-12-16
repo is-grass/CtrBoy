@@ -85,6 +85,12 @@ static settings_t settings = {
 };
 bool bios_loaded = false;
 
+//directory listing buffers
+char *entries = NULL;
+u32 *offsets = NULL;
+//directory element count
+s32 count = 0;
+
 /**
  * Returns a byte from the ROM file at the given address.
  * @param gb An initialized Walnut-CGB instance
@@ -701,6 +707,7 @@ void apply_settings(bool menu, char *base_path, u16 base_path_lenght){
 
     //create base path if not existing
     mkdir_rcv(base_path, 0777);
+    count = list_dircont(base_path, &offsets, &entries) / 4;
 
     if(!menu){
     //set the correct scale values only if we are in game
@@ -785,10 +792,8 @@ int main(int argc, char **argv){
 
     bool audio_enabled = !init_audio();
 
-    char *entries = NULL;
-    u32 *offsets = NULL;
     //list the contents of the base directory and save the number of elements
-    s32 count = list_dircont(base_path, &offsets, &entries) / 4;
+    count = list_dircont(base_path, &offsets, &entries) / 4;
 
 	// Create screens
     C3D_RenderTarget* top = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
@@ -1058,24 +1063,27 @@ int main(int argc, char **argv){
         if(settings_menu){
             //execute the menu's logic
             settings_menu_loop(kHeld, gb_fb, &settings, menu);
-            if(kDown & KEY_B && !menu){
-                //if the B button gets pressed while in game, save and apply all settings, then return to game
-                write_settings(&settings);
-                apply_settings(menu, base_path, sizeof(base_path));
-                //set the DMG games palette in case it gets modified
-                set_dmg_palette(settings.dmg_palette, gb_colour_hash(&gb), rom, &palette[0][0]);
+            if(kDown & KEY_B){
+                if(!menu){
+                    //if the B button gets pressed while in game, save and apply all settings, then return to game
+                    write_settings(&settings);
+                    apply_settings(menu, base_path, sizeof(base_path));
+                    //set the DMG games palette in case it gets modified
+                    set_dmg_palette(settings.dmg_palette, gb_colour_hash(&gb), rom, &palette[0][0]);
 
-                go_to_game();
+                    go_to_game();
 
-                settings_menu = false;
-            }
-            else if(kDown & KEY_B && menu){
-                //if the B button gets pressed while we aren't in game write and apply settings then clear the screen
-                write_settings(&settings);
-                apply_settings(menu, base_path, sizeof(base_path));
+                    settings_menu = false;
+                }
+                else if(menu){
+                    //if the B button gets pressed while we aren't in game write and apply settings then clear the screen
+                    write_settings(&settings);
+                    apply_settings(menu, base_path, sizeof(base_path));
 
-                memset(gb_fb, 0, 512*256*2);
-                settings_menu = false;
+                    memset(gb_fb, 0, 512*256*2);
+                    settings_menu = false;
+                }
+                sel = 0;
             }
         }
 
