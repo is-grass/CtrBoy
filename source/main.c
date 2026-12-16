@@ -692,10 +692,10 @@ void apply_settings(bool menu, char *base_path, u16 base_path_lenght){
     }
 
     //if the other path settings are not game and start with sdmc:/ create the directories if missing, add a trailing "/" to state_path if needed
-    if(strcmp(settings.screenshot_path, "game") && str_startswith(settings.state_path, "sdmc:/")){
+    if(strcmp(settings.screenshot_path, "game") && str_startswith(settings.screenshot_path, "sdmc:/")){
         mkdir_rcv(settings.screenshot_path, 0777);
     }
-    if(strcmp(settings.save_path, "game") && str_startswith(settings.state_path, "sdmc:/")){
+    if(strcmp(settings.save_path, "game") && str_startswith(settings.save_path, "sdmc:/")){
         mkdir_rcv(settings.save_path, 0777);
     }
     if(strcmp(settings.state_path, "game") && str_startswith(settings.state_path, "sdmc:/")){
@@ -894,17 +894,15 @@ int main(int argc, char **argv){
                         //start the emulator
                         init_emul(audio_enabled);
 
-                        u8 l_suc;
 
                         //try to load the save file
-                        //if the save path settings is game or empty construct a game based save path to check
+                        //if the save path setting is 'game' or empty construct a game based one
                         if(!strcmp(settings.save_path, "game") || strlen(settings.save_path) == 0){
                             snprintf(full_path, 262, "%ssaves/%s", base_path, &entries[offsets[sel]+2]);
                             snprintf(save_dir, 256, "%ssaves/", base_path);
                             if(!dir_exists(save_dir)){
                                 mkdir(save_dir, 0777);
                             }
-                            l_suc = load_sram(full_path, sizeof(full_path));
                         }
                         //else use the path stored in the settings
                         else{
@@ -914,8 +912,9 @@ int main(int argc, char **argv){
                             else{
                                 snprintf(full_path, 262, "%s%s", settings.save_path, &entries[offsets[sel]+2]);
                             }
-                            l_suc = load_sram(settings.save_path, sizeof(settings.save_path));
                         }
+                        //load the sram and, if needed, rtc data from the SD
+                        u8 l_suc = load_sram(full_path, sizeof(full_path));
 
                         //if the save is loaded successfully try to load rtc data
                         if(l_suc == 0){
@@ -1025,15 +1024,15 @@ int main(int argc, char **argv){
             //make all messages disappear
             message.message_time = 0;
 
-            //save the sram to the SD
+            //if the save path setting is 'game' or empty construct a game based one
             if(!strcmp(settings.save_path, "game") || strlen(settings.save_path) == 0){
                 snprintf(full_path, 262, "%ssaves/%s", base_path, &entries[offsets[sel]+2]);
                 snprintf(save_dir, 256, "%ssaves/", base_path);
                 if(!dir_exists(save_dir)){
                     mkdir(save_dir, 0777);
                 }
-                u8 s_suc = save_sram(full_path, sizeof(full_path));
             }
+            //else use the path stored in the settings
             else{
                 if(!str_endswith(settings.save_path, "/")){
                     snprintf(full_path, 262, "%s/%s", settings.save_path, &entries[offsets[sel]+2]);
@@ -1041,8 +1040,9 @@ int main(int argc, char **argv){
                 else{
                     snprintf(full_path, 262, "%s%s", settings.save_path, &entries[offsets[sel]+2]);
                 }
-                u8 s_suc = save_sram(settings.save_path, sizeof(settings.save_path));
             }
+            //save the sram and, if needed, rtc data to the SD
+            u8 s_suc = save_sram(full_path, sizeof(full_path));
 
             //prepare rendering for full screen and clear emulator contexts and buffers
             return_to_menu();
@@ -1291,14 +1291,15 @@ int main(int argc, char **argv){
 
     //if the emulator gets closed while in game save the sram to the SD
     if(!menu && !settings_menu){
+        //if the save path setting is 'game' or empty construct a game based one
         if(!strcmp(settings.save_path, "game") || strlen(settings.save_path) == 0){
             snprintf(full_path, 262, "%ssaves/%s", base_path, &entries[offsets[sel]+2]);
             snprintf(save_dir, 256, "%ssaves/", base_path);
             if(!dir_exists(save_dir)){
                 mkdir(save_dir, 0777);
             }
-            u8 s_suc = save_sram(full_path, sizeof(full_path));
         }
+        //else use the path stored in the settings
         else{
             if(!str_endswith(settings.save_path, "/")){
                 snprintf(full_path, 262, "%s/%s", settings.save_path, &entries[offsets[sel]+2]);
@@ -1306,8 +1307,9 @@ int main(int argc, char **argv){
             else{
                 snprintf(full_path, 262, "%s%s", settings.save_path, &entries[offsets[sel]+2]);
             }
-            u8 s_suc = save_sram(settings.save_path, sizeof(settings.save_path));
         }
+        //save the sram and, if needed, rtc data to the SD
+        u8 s_suc = save_sram(full_path, sizeof(full_path));
     }
 
     free(entries);
