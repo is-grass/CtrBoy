@@ -54,6 +54,7 @@ void audio_write(u16 addr, u8 val);
 #include "settings.h"
 #include "dmg_palettes.h"
 #include "bootrom.h"
+#include "recent.h"
 
 //emulator vars
 static u8 ram[32768];
@@ -90,6 +91,28 @@ char *entries = NULL;
 u32 *offsets = NULL;
 //directory element count
 s32 count = 0;
+
+game_entry_t game;
+
+//menu variables
+bool menu = true;
+bool settings_menu = false;
+bool paused = false;
+u64 p_time = 0;
+u64 dp_time = 0;
+char base_path[262] = {"sdmc:/CtrBoy/"};
+char full_path[262];
+char save_dir[262];
+u32 entry_offset = 0;
+u32 scrolling_string_off = 0;
+u64 scrolling_time = 0;
+u32 sel = 0;
+bool savestate_menu = false;
+bool save = false;
+bool load = false;
+bool recent_menu = false;
+
+bool audio_enabled = false;
 
 /**
  * Returns a byte from the ROM file at the given address.
@@ -581,7 +604,7 @@ void set_game_sub(){
 }
 
 //do all the needed work to return to game (change the rendering size of the texture, set the subtexture and scaling values)
-void go_to_game(){
+void return_to_game(){
     C3D_TexDelete(&gb_tex);
     C3D_TexInitVRAM(&gb_tex, 256, 256, GPU_RGB565);
     C3D_TexSetFilter(&gb_tex, GPU_NEAREST, GPU_NEAREST);
@@ -614,7 +637,7 @@ void init_emul(bool audio_enabled){
     enum gb_init_error_e ret;
 
     //prepare rendering
-    go_to_game();
+    return_to_game();
 
     //init the emulator context
     ret = gb_init(&gb, &gb_rom_read, &gb_rom_read_16bit, &gb_rom_read_32bit, &gb_cart_ram_read,
@@ -757,6 +780,72 @@ void return_to_menu(){
     bios_loaded = false;
 }
 
+
+void start_rom(game_entry_t *game){
+    struct stat st;
+
+    //clear the screen
+    memset(gb_fb, 0, 512 * 256 * sizeof(u16));
+
+    //construct the full path of the rom file
+    snprintf(full_path, 262, "%s%s", game->dir, game->name);
+    //get the rom file's size
+    stat(full_path, &st);
+    //allocate the necessay memory to store the rom
+    rom = (u8*)malloc(st.st_size);
+
+    if(rom != NULL && st.st_size > 0){
+        //load the ROM in ram
+        FILE *fptr = fopen(full_path, "rb");
+        fread(rom, sizeof(u8), st.st_size, fptr);
+        fclose(fptr);
+        
+        //start the emulator
+        init_emul(audio_enabled);
+
+        write_recent(full_path);
+
+        //try to load the save file
+        //if the save path setting is 'game' or empty construct a game based one
+        if(!strcmp(settings.save_path, "game") || strlen(settings.save_path) == 0){
+            snprintf(full_path, 262, "%ssaves/%s", game->dir, game->name);
+            snprintf(save_dir, 256, "%ssaves/", game->dir);
+            if(!dir_exists(save_dir)){
+                mkdir(save_dir, 0777);
+            }
+        }
+        //else use the path stored in the settings
+        else{
+            if(!str_endswith(settings.save_path, "/")){
+                snprintf(full_path, 262, "%s/%s", settings.save_path, game->name);
+            }
+            else{
+                snprintf(full_path, 262, "%s%s", settings.save_path, game->name);
+            }
+        }
+
+        //load the sram and, if needed, rtc data from the SD
+        u8 l_suc = load_sram(full_path, sizeof(full_path));
+
+        //if the save is loaded successfully try to load rtc data
+        if(l_suc == 0){
+            u8 rtc_s = set_rtc(full_path);
+            //if rtc data can't be loaded show an error on screen
+            if(rtc_s == 1){
+                create_message(&message, "Error setting RTC", 2000, 0, 10);
+            }
+        }
+
+        //if the save couldn't be loaded show an error on screen
+        if(l_suc == 1){
+            create_message(&message, "Load Unsuccessful", 2000, 0, 10);
+        }
+
+        //stop menu rendering and logic
+        menu = false;
+    }
+}
+
 int main(int argc, char **argv){
     // Init libs
     romfsInit();
@@ -766,31 +855,13 @@ int main(int argc, char **argv){
 	C2D_Prepare();
     minigb_apu_audio_init(&ctx);
 
-    //local menu variables
-    struct stat st;
-    bool menu = true;
-    bool settings_menu = false;
-    bool pause = false;
-    u64 p_time = 0;
-    u64 dp_time = 0;
-    char base_path[262] = {"sdmc:/CtrBoy/"};
-    char full_path[262];
-    char save_dir[262];
-    u32 entry_offset = 0;
-    u32 scrolling_string_off = 0;
-    u64 scrolling_time = 0;
-    u32 sel = 0;
-    bool savestate_menu = false;
-    bool save = false;
-    bool load = false;
-
     //Create the CtrBoy directory, automatically checks if it already exists
     mkdir_rcv(base_path, 0777);
 
     //read and apply the settings
     apply_settings(menu, base_path, sizeof(base_path));
 
-    bool audio_enabled = !init_audio();
+    audio_enabled = !init_audio();
 
     //list the contents of the base directory and save the number of elements
     count = list_dircont(base_path, &offsets, &entries) / 4;
@@ -818,7 +889,7 @@ int main(int argc, char **argv){
 
     while(aptMainLoop()){
         //run a full gb/gbc frame
-        if(!menu && !pause && !savestate_menu && !settings_menu){
+        if(!menu && !paused && !savestate_menu && !settings_menu){
             gb_run_frame_dualfetch(&gb);
         }
 
@@ -844,7 +915,7 @@ int main(int argc, char **argv){
         }
 
 
-        if(menu && !settings_menu){
+        if(menu && !settings_menu && !recent_menu){
             //clear the screen
             memset(gb_fb, 0, 512*256*2);
             //print the current directory on the top part of the screen
@@ -876,68 +947,19 @@ int main(int argc, char **argv){
             if(kDown & KEY_A){
                 //if the a button is pressed reset the scrolling index and clean the screen
                 scrolling_string_off = 0;
-                memset(gb_fb, 0, 512 * 256 * sizeof(u16));
-                //construct the full wanted path by combining the base path with the entry name
-                snprintf(full_path, 262, "%s%s", base_path, &entries[offsets[sel]+2]);
                 //if the entry is a rom
                 if((&entries[offsets[sel]])[0] == 'R'){
-                    //allocate the necessay memory to store the rom
-                    stat(full_path, &st);
-                    rom = (u8*)malloc(st.st_size);
-
-                    if(rom != NULL && st.st_size > 0){
-                        //load the ROM in ram
-                        FILE *fptr = fopen(full_path, "rb");
-                        fread(rom, sizeof(u8), st.st_size, fptr);
-                        fclose(fptr);
-                        
-                        //start the emulator
-                        init_emul(audio_enabled);
-
-
-                        //try to load the save file
-                        //if the save path setting is 'game' or empty construct a game based one
-                        if(!strcmp(settings.save_path, "game") || strlen(settings.save_path) == 0){
-                            snprintf(full_path, 262, "%ssaves/%s", base_path, &entries[offsets[sel]+2]);
-                            snprintf(save_dir, 256, "%ssaves/", base_path);
-                            if(!dir_exists(save_dir)){
-                                mkdir(save_dir, 0777);
-                            }
-                        }
-                        //else use the path stored in the settings
-                        else{
-                            if(!str_endswith(settings.save_path, "/")){
-                                snprintf(full_path, 262, "%s/%s", settings.save_path, &entries[offsets[sel]+2]);
-                            }
-                            else{
-                                snprintf(full_path, 262, "%s%s", settings.save_path, &entries[offsets[sel]+2]);
-                            }
-                        }
-                        //load the sram and, if needed, rtc data from the SD
-                        u8 l_suc = load_sram(full_path, sizeof(full_path));
-
-                        //if the save is loaded successfully try to load rtc data
-                        if(l_suc == 0){
-                            u8 rtc_s = set_rtc(full_path);
-                            //if rtc data can't be loaded show an error on screen
-                            if(rtc_s == 1){
-                                create_message(&message, "Error setting RTC", 2000, 0, 10);
-                            }
-                        }
-
-                        //if the save couldn't be loaded show an error on screen
-                        if(l_suc == 1){
-                            create_message(&message, "Load Unsuccessful", 2000, 0, 10);
-                        }
-
-                        //stop menu rendering and logic
-                        menu = false;
-                    }
+                    //fill the game struct
+                    snprintf(game.name, sizeof(game.name), "%s", &entries[offsets[sel]+2]);
+                    snprintf(game.dir, sizeof(game.dir), "%s", base_path);
+                    //start the rom
+                    start_rom(&game);
                 }
                 //if the entry is a directory
                 else if((&entries[offsets[sel]])[0] == 'D'){
+                    snprintf(full_path, 262, "%s%s", base_path, &entries[offsets[sel]+2]);
                     //update the base path
-                    snprintf(base_path, 256, "%s/", full_path);
+                    snprintf(base_path, 262, "%s/", full_path);
                     //list the contents of this directory 
                     count = list_dircont(full_path, &offsets, &entries) / 4;
                     //reset the selected entry and the entry offset
@@ -993,14 +1015,14 @@ int main(int argc, char **argv){
             }
         }
         /*-------ROM SELECTION MENU END-------*/
-
-
+        
         //pass button data to the emulator
-        if(!menu && !pause && !savestate_menu && !settings_menu)
-        emu_read_buttons(kDown, kHeld);
+        if(!menu && !paused && !savestate_menu && !settings_menu){
+            emu_read_buttons(kDown, kHeld);
+        }
 
         //fill the dsp audio buffers with audio from the emulator
-        if(audio_enabled && !menu && !pause && !savestate_menu && !settings_menu){
+        if(audio_enabled && !menu && !paused && !savestate_menu && !settings_menu){
             fill_audio();
         }
 
@@ -1009,7 +1031,7 @@ int main(int argc, char **argv){
         //if the emulation was already paused resume
         if(sprite_touched(&play_pause) && !menu && !settings_menu && !savestate_menu && (osGetTime() > p_time + 500)){
             p_time = osGetTime();
-            pause = !pause;
+            paused = !paused;
             memset(gb_fb, 0, 256*256*sizeof(u16));
             format_text_to_buf("PAUSE", 60, 68, 0xFFFF, 0x0000, gb_fb, 160, 256);
         }
@@ -1017,7 +1039,7 @@ int main(int argc, char **argv){
         //if the exit button is pressed and the emulator is started
         if(sprite_touched(&exit_i) && !menu && !settings_menu){
             //clear local variables
-            pause = false;
+            paused = false;
             savestate_menu = false;
             load = false;
             save = false;
@@ -1052,8 +1074,27 @@ int main(int argc, char **argv){
 
         /*-------SECONDARY MENUS LOGIC IN menus.c-------*/
 
+        //when Y is pressed in the main menu start the recently played menu
+        if(menu && !settings_menu && (kHeld & KEY_Y)){
+            //start the recently played menu
+            recent_menu_init(&gb_tex, &scalex, &scaley, &startx, &starty, &gb_img, &subtex);
+            recent_menu = true;
+        }
+        if(recent_menu){
+            game_entry_t *rec_sel = recent_menu_loop(kHeld, gb_fb, &game);
+            //if a rom was selected start it and close the menu
+            if(rec_sel != NULL){
+                start_rom(&game);
+                recent_menu = false;
+            }
+            //if B was pressed close the menu
+            if(kHeld & KEY_B){
+                recent_menu = false;
+            }
+        }
+
         //if the settings icon gets pressed start the settings menu and clear the screen
-        if(sprite_touched(&settings_i)){
+        if(sprite_touched(&settings_i) && !recent_menu){
             settings_menu_init(&gb_tex, &scalex, &scaley, &startx, &starty, &gb_img, &subtex);
             memset(gb_fb, 0, sizeof(gb_fb));
             settings_menu = true;
@@ -1071,7 +1112,7 @@ int main(int argc, char **argv){
                     //set the DMG games palette in case it gets modified
                     set_dmg_palette(settings.dmg_palette, gb_colour_hash(&gb), rom, &palette[0][0]);
 
-                    go_to_game();
+                    return_to_game();
 
                     settings_menu = false;
                 }
@@ -1111,7 +1152,7 @@ int main(int argc, char **argv){
         if(savestate_menu){
             char *savestate_path = save_state_menu_loop(kHeld, gb_fb, &message);
             if(kDown & KEY_B){
-                go_to_game();
+                return_to_game();
                 savestate_menu = false;
                 save = false;
                 load = false;
@@ -1169,7 +1210,7 @@ int main(int argc, char **argv){
                     if(bios_loaded){
                         gb_set_bootrom(&gb, &gb_bootrom_read);
                     }
-                    go_to_game();
+                    return_to_game();
                     //disable all the save state logic
                     savestate_menu = false;
                     save = false;

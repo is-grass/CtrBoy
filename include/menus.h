@@ -32,6 +32,11 @@ typedef struct{
     u16 draw_y;
 }menu_message_t;
 
+typedef struct{
+    char name[262];
+    char dir[262];
+}game_entry_t;
+
 /**
  * Checks which slots are full and prepares the texture for full screen rendering
  * @param base_path The base path of the rom eg. sdmc:/3ds/
@@ -67,13 +72,33 @@ char *save_state_menu_loop(u32 kHeld, u16 *fb, menu_message_t *error);
 void settings_menu_init(C3D_Tex *gb_tex, float *scalex, float *scaley, float *startx, 
     float *starty, C2D_Image *gb_img, Tex3DS_SubTexture *subtex);
 /**
- * The loop for the settinhs menu responsible of drawing the menu and modifing the settings
+ * The loop for the settings menu responsible of drawing the menu and modifing the settings
  * @param kHeld Bitmask of all the pressed buttons from libctru
  * @param fb Framebuffer to which the menu shoud be drawn
  * @param settings The active settings object
  * @param menu State of the emulator true in ROM selection menu false in game
  */
 void settings_menu_loop(u32 kHeld, u16 *fb, settings_t *settings, bool menu);
+/**
+ * Prepares the screen for menu rendering and inits the necessary variables for the recently played menu
+ * @param gb_tex Pointer to Citro3D texture used by Citro2D
+ * @param scalex Pointer to variable holding the x scaling factor for the current image
+ * @param scaley Same as scalex but for y axis
+ * @param startx Pointer to variable holding the x coordinate at witch the image should be drawn
+ * @param starty Same as startx but for y coordinate
+ * @param gb_img Pointer to Citro2D image structure used by C2D to draw on screen
+ * @param subtex Pointer to the subtexture to bind to gb_img
+ */
+void recent_menu_init(C3D_Tex *gb_tex, float *scalex, float *scaley, float *startx, 
+    float *starty, C2D_Image *gb_img, Tex3DS_SubTexture *subtex);
+/**
+ * The loop for the recently played menu
+ * @param kHeld Bitmask of all the pressed buttons from libctru
+ * @param fb Framebuffer to which the menu shoud be drawn
+ * @param game A game entry struct in which the selected entry's data will be saved
+ * @return The pointer to 'game' if an entry was selected or NULL otherwise
+ */
+game_entry_t *recent_menu_loop(u32 kHeld, u16 *fb, game_entry_t *game);
 
 /**
  * Create a message to show on the top screen

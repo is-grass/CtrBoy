@@ -23,6 +23,7 @@
 #include "dir_utils.h"
 #include "t2b.h"
 #include "keyboard.h"
+#include "recent.h"
 
 //currently selected menu entry
 static u8 sel = 0;
@@ -403,4 +404,95 @@ void settings_menu_loop(u32 kHeld, u16 *fb, settings_t *settings, bool menu){
                 break;
         }
     }
+}
+
+char recents[22][262];
+u8 r_count = 0;
+void recent_menu_init(C3D_Tex *gb_tex, float *scalex, float *scaley, float *startx, 
+    float *starty, C2D_Image *gb_img, Tex3DS_SubTexture *subtex){
+
+    //set the rendering to enable full screen
+    C3D_TexDelete(gb_tex);
+    C3D_TexInitVRAM(gb_tex, 512, 256, GPU_RGB565);
+    C3D_TexSetFilter(gb_tex, GPU_NEAREST, GPU_NEAREST);
+
+    subtex->width = 400;
+    subtex->height = 240;
+    subtex->left = 0.0f;
+    subtex->top = 1.0f;
+    subtex->right = (400.0f - 0.1f) / 512.0f;
+    subtex->bottom = 1.0f - ((240.0f - 0.1f) / 256.0f);
+
+    gb_img->tex = gb_tex;
+    gb_img->subtex = subtex;
+    *scalex = 1.0f;
+    *scaley = 1.0f;
+    *startx = 0.0f;
+    *starty = 0.0f;
+
+    //reset the current entry
+    sel = 0;
+
+    //clear the count and load the recent file
+    r_count = 0;
+    read_recent(recents, &r_count);
+}
+
+game_entry_t *recent_menu_loop(u32 kHeld, u16 *fb, game_entry_t *game){
+    static u64 dp_time;
+
+    //clear the screen
+    memset(fb, 0, 512*240*2);
+
+    format_text_to_buf("RECENTLY PLAYED", 140, 5, 0xFFFF, 0x0000, fb, 400, 512);
+    //for every path in recents get the file name
+    for(u8 i=0; i<r_count; i++){
+        char *f_name = strrchr(recents[i], '/');
+        if(f_name == NULL){
+            continue;
+        }
+        //advance f_name by one to skip the '/'
+        if(strlen(f_name) > 1){
+            f_name += 1;
+        }
+
+        //print the name on screen
+        format_text_to_buf(f_name, 10, 30+(i*9), 0xFFFF, 0x0000, fb, 400, 512);
+        if(sel == i){
+            format_text_to_buf(f_name, 10, 30+(i*9), 0xE0E0, 0x0000, fb, 400, 512);
+        }
+    }
+
+    //scroll through the names
+    if((kHeld & KEY_DDOWN || kHeld & KEY_CPAD_DOWN) && osGetTime() > dp_time + 200 && sel < (r_count-1)){
+        dp_time = osGetTime();
+        sel++;
+    }
+    if((kHeld & KEY_DUP || kHeld & KEY_CPAD_UP) && osGetTime() > dp_time + 200 && sel > 0){
+        dp_time = osGetTime();
+        sel--;
+    }
+
+    //if a rom is selected
+    if(kHeld & KEY_A){
+        //get the rom file name
+        char *f_name = strrchr(recents[sel], '/');
+        if(f_name == NULL){
+            return NULL;
+        }
+        //advance f_name by one to skip the '/'
+        f_name += 1;
+
+        //save the rom name in the game entry struct
+        snprintf(game->name, sizeof(game->name), "%s", f_name);
+        //simulate the end of the string to separate the directory from the rom name
+        f_name[0] = '\0';
+        //save the directory in the game entry struct
+        snprintf(game->dir, sizeof(game->dir), "%s", recents[sel]);
+        //return the pointer to the filled game struct
+        return game;
+    }
+
+    //return null if no selection was made
+    return NULL;
 }

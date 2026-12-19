@@ -82,7 +82,7 @@ If you get errors make shure that you have the necessary devkitPro directories i
 
 ## Planned additions
 - ~~Allow path settings editing directly from the settings menu.~~ *(Added)*
-- Add a recently played list.
+- ~~Add a recently played list.~~ *(Added)*
 
 ## Credits
 - **Emulation Core:** [Walnut-CGB](https://github.com/Mr-PauI/Walnut-CGB) by [Mr-PauI](https://github.com/Mr-PauI), based on [Peanut-GB](https://github.com/deltabeard/Peanut-GB) by [deltabeard](https://github.com/deltabeard) (Mahyar Koshkouei).
