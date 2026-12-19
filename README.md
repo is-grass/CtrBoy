@@ -36,6 +36,7 @@ CtrBoy supports various features including:
 ### Menus
 - `A` Load a game, open a directory.
 - `B` Exit from a menu or directory.
+- `Y` Open the recently played menu.
 - `X` Close the app.
 - `D-Pad`, `Circle Pad` Navigate the menus.
 - `Touch Screen` Go to settings.
