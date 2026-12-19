@@ -1230,7 +1230,7 @@ int main(int argc, char **argv){
         /*-------SECONDARY MENUS END-------*/
 
         /*-------SCREENSHOTS-------*/
-        if(sprite_touched(&screen_shot) && !menu && !savestate_menu && !pause && (osGetTime() > p_time + 1000)){
+        if(sprite_touched(&screen_shot) && !menu && !savestate_menu && !paused && (osGetTime() > p_time + 1000)){
             p_time = osGetTime();
 
             char screenshot_path[262];
@@ -1238,13 +1238,13 @@ int main(int argc, char **argv){
             struct tm *time = localtime(&sc_timestamp);
 
             if(!strcmp(settings.screenshot_path, "game") || strlen(settings.screenshot_path) == 0){
-                snprintf(screenshot_path, 262, "%sscreenshot/", base_path);
+                snprintf(screenshot_path, 262, "%sscreenshot/", game.dir);
 
                 if(!dir_exists(screenshot_path)){
                     mkdir_rcv(screenshot_path, 0777);
                 }
 
-                snprintf(screenshot_path, 262, "%sscreenshot/%d-%d-%02d %02d%02d%02d.png", base_path, time->tm_year + 1900, 
+                snprintf(screenshot_path, 262, "%sscreenshot/%d-%d-%02d %02d%02d%02d.png", game.dir, time->tm_year + 1900, 
                 time->tm_mon + 1, time->tm_mday, time->tm_hour, time->tm_min, time->tm_sec);
             }
             else{
