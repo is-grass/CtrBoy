@@ -55,6 +55,7 @@ void audio_write(u16 addr, u8 val);
 #include "dmg_palettes.h"
 #include "bootrom.h"
 #include "recent.h"
+#include "sram.h"
 
 //emulator vars
 static u8 ram[32768];
@@ -99,14 +100,10 @@ bool menu = true;
 bool settings_menu = false;
 bool paused = false;
 u64 p_time = 0;
-u64 dp_time = 0;
 char base_path[262] = {"sdmc:/CtrBoy/"};
 char full_path[262];
 char save_dir[262];
-u32 entry_offset = 0;
 u32 scrolling_string_off = 0;
-u64 scrolling_time = 0;
-u32 sel = 0;
 bool savestate_menu = false;
 bool save = false;
 bool load = false;
@@ -397,91 +394,6 @@ void save_rtc(FILE *fptr, bool force){
     }
 }
 
-//Save the game sram to a file
-u8 save_sram(char *path, u32 max_p_lenght){
-    //check if the allocated string is big enough and if it is change the extension from the rom one to .sav
-    u32 len = strlen(path);
-    if(str_endswith(path, ".gb") && max_p_lenght > len + 1){
-        memcpy(&path[len-2], "sav", 4);
-    }
-    else if(str_endswith(path, ".gb") && max_p_lenght < len + 1){
-        return 1;
-    }
-    else if(str_endswith(path, ".gbc")){
-        memcpy(&path[len-3], "sav", 4);
-    }
-
-    //get the size of the sram for the current game, if it less than 0 the game doesn't have sram
-    size_t savesize = 0;
-    gb_get_save_size_s(&gb, &savesize);
-    if(savesize > 0){
-        //create the file to save the sram
-        FILE *fptr = fopen(path, "wb");
-        if(fptr == NULL){
-            return 1;
-        }
-
-        //write the right amount of data to the file
-        size_t wb = fwrite(ram, sizeof(u8), savesize, fptr);
-        save_rtc(fptr, false);
-        if(wb < savesize){
-            fclose(fptr);
-            remove(path);
-            return 1;
-        }
-
-        int fc = fclose(fptr);
-        if(fc < 0){
-            remove(path);
-            return 1;
-        }
-    }
-
-    return 0;
-}
-
-//Load sram data from a file
-u8 load_sram(char *path, u32 max_p_lenght){
-    //check if the allocated string is big enough and if it is change the extension from the rom's one to .sav
-    u32 len = strlen(path);
-    if(str_endswith(path, ".gb") && max_p_lenght > len + 1){
-        memcpy(&path[len-2], "sav", 4);
-    }
-    else if(str_endswith(path, ".gb") && max_p_lenght < len + 1){
-        return 1;
-    }
-    else if(str_endswith(path, ".gbc")){
-        memcpy(&path[len-3], "sav", 4);
-    }
-
-    //check if the file exists
-    if(!access(path, F_OK)){
-        //open the file
-        FILE *fptr = fopen(path, "rb");
-        if(fptr == NULL){
-            return 1;
-        }
-
-        //get the size of the sram for the current game, if it less than 0 the game doesn't have sram
-        size_t savesize = 0;
-        gb_get_save_size_s(&gb, &savesize);
-        //read the sram data to the ram buffer
-        size_t rb = fread(ram, sizeof(u8), savesize, fptr);
-        if(rb < savesize){
-            fclose(fptr);
-            return 1;
-        }
-
-        int fc = fclose(fptr);
-        if(fc < 0){
-            return 1;
-        }
-    }
-    else{
-        return 2;
-    }
-    return 0;
-}
 
 //init 3ds audio
 s8 init_audio(){
@@ -825,7 +737,7 @@ void start_rom(game_entry_t *game){
         }
 
         //load the sram and, if needed, rtc data from the SD
-        u8 l_suc = load_sram(full_path, sizeof(full_path));
+        u8 l_suc = load_sram(full_path, sizeof(full_path), gb_get_save_size(&gb), ram);
 
         //if the save is loaded successfully try to load rtc data
         if(l_suc == 0){
@@ -900,119 +812,8 @@ int main(int argc, char **argv){
         u32 kHeld = hidKeysHeld();
 
         /*-------ROM SELECTION MENU-------*/
-        
-        //if the currently selected file or directory has a name longer than 48 characters make it scroll so it can be read entirely
-        if(menu && strlen(&entries[offsets[sel]]) > 48 && osGetTime() > scrolling_time + 400){
-            //if the last letter of the string is shown on screen restart the scrolling from the first letter
-            if(strlen(&entries[offsets[sel]]) - scrolling_string_off == 48){
-                scrolling_string_off = 0;
-            }
-            //advance by one letter
-            else{
-                scrolling_string_off++;
-            }
-            scrolling_time = osGetTime();
-        }
-
-
         if(menu && !settings_menu && !recent_menu){
-            //clear the screen
-            memset(gb_fb, 0, 512*256*2);
-            //print the current directory on the top part of the screen
-            format_text_to_buf(base_path, 10, 5, 0xFFFF, 0x0000, gb_fb, 390, 512);
-            //if the directory contains less than 22 elements print them all
-            if(count<22){
-                for(u8 i=0; i<count; i++){
-                    //if the entry being printed now is the selected one print it red
-                    if(sel == i){
-                        format_text_to_buf(&entries[offsets[i]]+scrolling_string_off, 10, 22+(i*9), 0xE0E0, 0x0000, gb_fb, 390, 512);
-                    }
-                    else{
-                        format_text_to_buf(&entries[offsets[i]], 10, 22+(i*9), 0xFFFF, 0x0000, gb_fb, 390, 512);
-                    }
-                }
-            }
-            //if the directory contains 22 or more elements print only the 22 elements that should be displayed right now
-            else{
-                for(u8 i=0; i<22; i++){
-                    //if the entry being printed now is the selected one print it red
-                    if(sel == i + entry_offset){
-                        format_text_to_buf(&entries[offsets[i+entry_offset]]+scrolling_string_off, 10, 22+(i*9), 0xE0E0, 0x0000, gb_fb, 390, 512);
-                    }
-                    else{
-                        format_text_to_buf(&entries[offsets[i+entry_offset]], 10, 22+(i*9), 0xFFFF, 0x0000, gb_fb, 390, 512);
-                    }
-                }
-            }
-            if(kDown & KEY_A){
-                //if the a button is pressed reset the scrolling index and clean the screen
-                scrolling_string_off = 0;
-                //if the entry is a rom
-                if((&entries[offsets[sel]])[0] == 'R'){
-                    //fill the game struct
-                    snprintf(game.name, sizeof(game.name), "%s", &entries[offsets[sel]+2]);
-                    snprintf(game.dir, sizeof(game.dir), "%s", base_path);
-                    //start the rom
-                    start_rom(&game);
-                }
-                //if the entry is a directory
-                else if((&entries[offsets[sel]])[0] == 'D'){
-                    snprintf(full_path, 262, "%s%s", base_path, &entries[offsets[sel]+2]);
-                    //update the base path
-                    snprintf(base_path, 262, "%s/", full_path);
-                    //list the contents of this directory 
-                    count = list_dircont(full_path, &offsets, &entries) / 4;
-                    //reset the selected entry and the entry offset
-                    sel = 0;
-                    entry_offset = 0;
-                    //reset the scrolling offset
-                    scrolling_string_off = 0;
-                }
-            }
-            //if B is pressed try to go back to the parent directory
-            if(kDown & KEY_B){
-                //reset scrolling and entry offsets
-                scrolling_string_off = 0;
-                entry_offset = 0;
-                //if the current base path is not the root directory of the SD truncate the base path to the previous directory
-                if(strcmp(base_path, "sdmc:/")){
-                    for(int i=strlen(base_path)-2; i>0; i--){
-                        if(base_path[i]=='/'){
-                            base_path[i+1] = '\0';
-                            break;
-                        }
-                    }
-                    //update the entries and reset the currently selected entry
-                    count = list_dircont(base_path, &offsets, &entries) / 4;
-                    sel = 0;
-                    //clear the screen
-                    memset(gb_fb, 0, 512 * 256 * sizeof(u16));
-                }
-            }
-            //if down is pressed and the currently selected entry isn't the last one go down
-            if((kHeld & KEY_DDOWN || kHeld & KEY_CPAD_DOWN) && osGetTime() > dp_time + 200 && sel < count-1){
-                dp_time = osGetTime();
-                //increment the selected entry
-                sel++;
-                //reset the scrolling
-                scrolling_string_off = 0;
-                //if the current entry is the last shown increment the entry offset
-                if(sel >= entry_offset + 22){
-                    entry_offset++;
-                }
-            }
-            //if up is pressed and the currently selected entry isn't the first one go up
-            if((kHeld & KEY_DUP || kHeld & KEY_CPAD_UP) && osGetTime() > dp_time + 200 && sel > 0){
-                dp_time = osGetTime();
-                //decrement the selected entry
-                sel--;
-                //reset the scrolling
-                scrolling_string_off = 0;
-                //if the current entry is the first shown but not the first of all, decrement the entry offset
-                if(sel < entry_offset){
-                    entry_offset--;
-                }
-            }
+            rom_selection_menu_loop(kDown, kHeld, gb_fb, base_path, &entries, &offsets, &count, &game, &start_rom);
         }
         /*-------ROM SELECTION MENU END-------*/
         
@@ -1048,8 +849,8 @@ int main(int argc, char **argv){
 
             //if the save path setting is 'game' or empty construct a game based one
             if(!strcmp(settings.save_path, "game") || strlen(settings.save_path) == 0){
-                snprintf(full_path, 262, "%ssaves/%s", base_path, &entries[offsets[sel]+2]);
-                snprintf(save_dir, 256, "%ssaves/", base_path);
+                snprintf(full_path, 262, "%ssaves/%s", game.dir, game.name);
+                snprintf(save_dir, 256, "%ssaves/", game.dir);
                 if(!dir_exists(save_dir)){
                     mkdir(save_dir, 0777);
                 }
@@ -1057,14 +858,14 @@ int main(int argc, char **argv){
             //else use the path stored in the settings
             else{
                 if(!str_endswith(settings.save_path, "/")){
-                    snprintf(full_path, 262, "%s/%s", settings.save_path, &entries[offsets[sel]+2]);
+                    snprintf(full_path, 262, "%s/%s", settings.save_path, game.name);
                 }
                 else{
-                    snprintf(full_path, 262, "%s%s", settings.save_path, &entries[offsets[sel]+2]);
+                    snprintf(full_path, 262, "%s%s", settings.save_path, game.name);
                 }
             }
             //save the sram and, if needed, rtc data to the SD
-            u8 s_suc = save_sram(full_path, sizeof(full_path));
+            u8 s_suc = save_sram(full_path, sizeof(full_path), gb_get_save_size(&gb), ram, &save_rtc);
 
             //prepare rendering for full screen and clear emulator contexts and buffers
             return_to_menu();
@@ -1124,7 +925,6 @@ int main(int argc, char **argv){
                     memset(gb_fb, 0, 512*256*2);
                     settings_menu = false;
                 }
-                sel = 0;
             }
         }
 
@@ -1140,10 +940,10 @@ int main(int argc, char **argv){
             }
             //pass the correct state path based on the settings
             if(strlen(settings.state_path) > 0 && strcmp(settings.state_path, "game")){
-                save_state_menu_init(base_path, settings.state_path, &entries[offsets[sel]+2], &gb_tex, &scalex, &scaley, &startx, &starty, &gb_img, &subtex);
+                save_state_menu_init(game.dir, settings.state_path, game.name, &gb_tex, &scalex, &scaley, &startx, &starty, &gb_img, &subtex);
             }
             else{
-                save_state_menu_init(base_path, NULL, &entries[offsets[sel]+2], &gb_tex, &scalex, &scaley, &startx, &starty, &gb_img, &subtex);
+                save_state_menu_init(game.dir, NULL, game.name, &gb_tex, &scalex, &scaley, &startx, &starty, &gb_img, &subtex);
             }
             //enable sate menu rendering and logic
             savestate_menu = true;
@@ -1176,10 +976,10 @@ int main(int argc, char **argv){
                     }
                     //Update the save state menu to show the newly created state
                     if(strlen(settings.state_path) > 0 && strcmp(settings.state_path, "game")){
-                        save_state_menu_init(base_path, settings.state_path, &entries[offsets[sel]+2], &gb_tex, &scalex, &scaley, &startx, &starty, &gb_img, &subtex);
+                        save_state_menu_init(game.dir, settings.state_path, game.name, &gb_tex, &scalex, &scaley, &startx, &starty, &gb_img, &subtex);
                     }
                     else{
-                        save_state_menu_init(base_path, NULL, &entries[offsets[sel]+2], &gb_tex, &scalex, &scaley, &startx, &starty, &gb_img, &subtex);
+                        save_state_menu_init(game.dir, NULL, game.name, &gb_tex, &scalex, &scaley, &startx, &starty, &gb_img, &subtex);
                     }
                 }
                 //show save error
@@ -1334,8 +1134,8 @@ int main(int argc, char **argv){
     if(!menu && !settings_menu){
         //if the save path setting is 'game' or empty construct a game based one
         if(!strcmp(settings.save_path, "game") || strlen(settings.save_path) == 0){
-            snprintf(full_path, 262, "%ssaves/%s", base_path, &entries[offsets[sel]+2]);
-            snprintf(save_dir, 256, "%ssaves/", base_path);
+            snprintf(full_path, 262, "%ssaves/%s", game.dir, game.name);
+            snprintf(save_dir, 256, "%ssaves/", game.dir);
             if(!dir_exists(save_dir)){
                 mkdir(save_dir, 0777);
             }
@@ -1343,14 +1143,14 @@ int main(int argc, char **argv){
         //else use the path stored in the settings
         else{
             if(!str_endswith(settings.save_path, "/")){
-                snprintf(full_path, 262, "%s/%s", settings.save_path, &entries[offsets[sel]+2]);
+                snprintf(full_path, 262, "%s/%s", settings.save_path, game.name);
             }
             else{
-                snprintf(full_path, 262, "%s%s", settings.save_path, &entries[offsets[sel]+2]);
+                snprintf(full_path, 262, "%s%s", settings.save_path, game.name);
             }
         }
         //save the sram and, if needed, rtc data to the SD
-        u8 s_suc = save_sram(full_path, sizeof(full_path));
+        u8 s_suc = save_sram(full_path, sizeof(full_path), gb_get_save_size(&gb), ram, &save_rtc);
     }
 
     free(entries);

@@ -99,6 +99,20 @@ void recent_menu_init(C3D_Tex *gb_tex, float *scalex, float *scaley, float *star
  * @return The pointer to 'game' if an entry was selected or NULL otherwise
  */
 game_entry_t *recent_menu_loop(u32 kHeld, u16 *fb, game_entry_t *game);
+/**
+ * Loop for the ROM selection menu, handles, displaying and loading games and directories
+ * @param kDown Bitmask containing all the newly pressed buttons
+ * @param kHeld Bitmask containing all the buttons already pressed for at least one frame
+ * @param fb Framebuffer in which the menu shoud be drawn
+ * @param base_path The base directory from which all the games subdirectory are constructed
+ * @param entries Pointer to the buffer containing all the elements of the currently displayed directory
+ * @param offsets Pointer to the buffer containing the offsets for each element in entries
+ * @param count The variable holding the number of elements in the currently displayed directory
+ * @param game The game entry struct in which the selected game's name and parent directory are saved
+ * @param start_rom The function to be called when a game needs to be started
+ */
+ void rom_selection_menu_loop(u32 kDown, u32 kHeld, u16 *fb, char *base_path, char **entries, 
+    u32 **offsets, s32 *count, game_entry_t *game, void (*start_rom)(game_entry_t *game));
 
 /**
  * Create a message to show on the top screen
