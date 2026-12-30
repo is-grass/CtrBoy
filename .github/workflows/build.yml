@@ -23,7 +23,7 @@ jobs:
 
       - name: Install dependencies
         run: |
-          dkp-pacman -S --noconfirm 3ds-libpng
+          dkp-pacman -S --noconfirm 3ds-libpng 3ds-curl
           curl -L https://github.com/3DSGuy/Project_CTR/releases/download/makerom-v0.18.4/makerom-v0.18.4-ubuntu_x86_64.zip -o /tmp/makerom.zip
           unzip /tmp/makerom.zip -d /opt/devkitpro/tools/bin
           chmod +x /opt/devkitpro/tools/bin/makerom
