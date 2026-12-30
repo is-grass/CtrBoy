@@ -25,7 +25,7 @@
 SwkbdState swkbd;
 SwkbdButton button;
 
-void start_keyboard(char *text_buf, size_t buf_size){
+void start_keyboard(char *text_buf, char *placeholder, size_t buf_size, bool password){
     //temporary buffer to hold the keyboard input text
     char temp[buf_size];
 
@@ -34,6 +34,14 @@ void start_keyboard(char *text_buf, size_t buf_size){
     //if the given text buffer is not empty set it as initial text
     if(strlen(text_buf) != 0){
         swkbdSetInitialText(&swkbd, text_buf);
+    }
+    //set the placeholder text
+    if(placeholder != NULL){
+        swkbdSetHintText(&swkbd, placeholder);
+    }
+    //set password hiding
+    if(password){
+        swkbdSetPasswordMode(&swkbd, SWKBD_PASSWORD_HIDE_DELAY);
     }
     //start the keyboard
     button = swkbdInputText(&swkbd, temp, buf_size);

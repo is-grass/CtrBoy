@@ -25,6 +25,7 @@
 #include "keyboard.h"
 #include "recent.h"
 #include "scrolling_text.h"
+#include "cheevos.h"
 
 //currently selected menu entry
 static u8 sel = 0;
@@ -46,6 +47,8 @@ char state_path[284];
 static bool state1_full = false;
 static bool state2_full = false;
 static bool state3_full = false;
+
+/*---------------------------------------------------------SAVESTATE MENU---------------------------------------------------------*/
 
 void save_state_menu_init(char *base_path, char *state_dir, char *rom_name, C3D_Tex *gb_tex, float *scalex, float *scaley, float *startx, 
     float *starty, C2D_Image *gb_img, Tex3DS_SubTexture *subtex){
@@ -182,54 +185,109 @@ char *save_state_menu_loop(u32 kHeld, u16 *fb, menu_message_t *error){
     return NULL;
 }
 
-void settings_menu_init(C3D_Tex *gb_tex, float *scalex, float *scaley, float *startx, 
-    float *starty, C2D_Image *gb_img, Tex3DS_SubTexture *subtex){
+/*---------------------------------------------------------SETTINGS MENU---------------------------------------------------------*/
 
-    //set the rendering to enable full screen
-    C3D_TexDelete(gb_tex);
-    C3D_TexInitVRAM(gb_tex, 512, 256, GPU_RGB565);
-    C3D_TexSetFilter(gb_tex, GPU_NEAREST, GPU_NEAREST);
+//struct containing a category of settings
+typedef struct{
+    u8 options_count;
+    void (*setting_cb)(u32 kDown, u32 kHeld, settings_t *settings, bool in_game);
+    void (*display_cb)(settings_t *settings, u16 *fb, bool in_game);
+}settings_category_t;
 
-    subtex->width = 400;
-    subtex->height = 240;
-    subtex->left = 0.0f;
-    subtex->top = 1.0f;
-    subtex->right = (400.0f - 0.1f) / 512.0f;
-    subtex->bottom = 1.0f - ((240.0f - 0.1f) / 256.0f);
+//buffer containing all the categories
+settings_category_t categories[3];
 
-    gb_img->tex = gb_tex;
-    gb_img->subtex = subtex;
-    *scalex = 1.0f;
-    *scaley = 1.0f;
-    *startx = 0.0f;
-    *starty = 0.0f;
+//callback to set the emulation settings
+void emu_settings_cb(u32 kDown, u32 kHeld, settings_t *settings, bool in_game){
+    static u64 dp_time = 0;
+    if((kDown & KEY_DLEFT || kDown & KEY_CPAD_LEFT) && osGetTime() > dp_time + 200){
+        dp_time = osGetTime();
+        switch (sel){
+            case 0:
+                if(settings->dmg_palette > 0){
+                    settings->dmg_palette--;
+                }
+                else{
+                    settings->dmg_palette = 2;
+                }
+                break;
+            
+            case 1:
+                if(settings->scale > 0){
+                    settings->scale--;
+                }
+                else{
+                    settings->scale = 2;
+                }
+                break;
+            
+            case 2:
+                if(!in_game){
+                    if(settings->bios > 0){
+                        settings->bios--;
+                    }
+                    else{
+                        settings->bios = 2;
+                    }
+                }
+                break;
+            
+            default:
+                break;
+        }
+    }
+    else if((kHeld & KEY_DRIGHT || kHeld & KEY_CPAD_RIGHT) && osGetTime() > dp_time + 200){
+        dp_time = osGetTime();
+        switch (sel){
+            case 0:
+                if(settings->dmg_palette < 2){
+                    settings->dmg_palette++;
+                }
+                else{
+                    settings->dmg_palette = 0;
+                }
+                break;
 
-    //reset the current entry
-    sel = 0;
+            case 1:
+                if(settings->scale < 2){
+                    settings->scale++;
+                }
+                else{
+                    settings->scale = 0;
+                }
+                break;
+
+            case 2:
+                if(!in_game){
+                    if(settings->bios < 2){
+                        settings->bios++;
+                    }
+                    else{
+                        settings->bios = 0;
+                    }
+                }
+                break;
+            
+            default:
+                break;
+        }
+    }
 }
-
-void settings_menu_loop(u32 kHeld, u16 *fb, settings_t *settings, bool menu){
-    static u64 dp_time;
-
-    char options[7][19] = {
-        {"Dmg palette"},
+//callback to display the emulation settings
+void emu_display_cb(settings_t *settings, u16 *fb, bool in_game){
+    char emu_options[3][13] = {
+        {"DMG palette"},
         {"Screen scale"},
-        {"Bios"},
-        {"Base path"},
-        {"Save path"},
-        {"State path"},
-        {"Screenshot path"}
+        {"Bios"}
     };
 
-    //clear the screen before rendering the menu
-    memset(fb, 0, 512*240*2);
-    format_text_to_buf("SETTINGS", 168, 5, 0xFFFF, 0x0000, fb, 390, 512);
+    //if in game prevent bios setting editing
+    if(sel == 2 && in_game){
+        sel--;
+    }
 
     format_text_to_buf("EMULATION", 164, 30, 0xFFFF, 0x0000, fb, 390, 512);
 
-    format_text_to_buf("PATHS", 180, 97, 0xFFFF, 0x0000, fb, 390, 512);
-
-    //show the correct label for each setting based on it's value
     if(settings->dmg_palette == 0){
         format_text_to_buf("DMG Green", 200, 50, 0xFFFF, 0x0000, fb, 390, 512);
     }
@@ -263,140 +321,139 @@ void settings_menu_loop(u32 kHeld, u16 *fb, settings_t *settings, bool menu){
     //render emulator settings
     for(u8 i=0; i<3; i++){
         if(sel == i){
-            format_text_to_buf(options[i], 10, 50+(i*9), 0xE0E0, 0x0000, fb, 390, 512);
+            format_text_to_buf(emu_options[i], 10, 50+(i*9), 0xE0E0, 0x0000, fb, 390, 512);
         }
         else{
-            format_text_to_buf(options[i], 10, 50+(i*9), 0xFFFF, 0x0000, fb, 390, 512);
+            format_text_to_buf(emu_options[i], 10, 50+(i*9), 0xFFFF, 0x0000, fb, 390, 512);
         }
-        if(!menu && i == 2){
-            format_text_to_buf(options[i], 10, 50+(i*9), 0xB596, 0x0000, fb, 390, 512);
+        if(in_game && i == 2){
+            format_text_to_buf(emu_options[i], 10, 50+(i*9), 0xB596, 0x0000, fb, 390, 512);
         }
     }
+}
+//callback to set the retroachivements settings
+void ra_settings_cb(u32 kDown, u32 kHeld, settings_t *settings, bool in_game){
+    static u64 dp_time = 0;
+    if(!in_game){
+        if((kHeld & KEY_DLEFT || kHeld & KEY_CPAD_LEFT) && osGetTime() > dp_time + 200){
+            dp_time = osGetTime();
+            switch (sel){
+                case 0:
+                    settings->retroachievements = !settings->retroachievements;
+                    break;
 
-    //render path settings
-    for(u8 i=3; i<7; i++){
-        if(sel == i){
-            format_text_to_buf(options[i], 10, 115+((i-3)*9), 0xE0E0, 0x0000, fb, 390, 512);
+                case 2:
+                    settings->ra_encore = !settings->ra_encore;
+                    break;
+                case 3:
+                    settings->ra_spectator = !settings->ra_spectator;
+                    break;
+                default:
+                    break;
+            }
+        }
+        else if((kHeld & KEY_DRIGHT || kHeld & KEY_CPAD_RIGHT) && osGetTime() > dp_time + 200){
+            dp_time = osGetTime();
+            switch (sel){          
+                case 0:
+                    settings->retroachievements = !settings->retroachievements;
+                    break;
+                case 2:
+                    settings->ra_encore = !settings->ra_encore;
+                    break;
+                case 3:
+                    settings->ra_spectator = !settings->ra_spectator;
+                    break;
+                default:
+                    break;
+            }
+        }
+        else if(kDown & KEY_A && sel == 1){
+            if(ra_is_logged_in()){
+                ra_logout();
+                login_with_password();
+            }
+            else{
+                login_with_password();
+            }
+        }
+    }
+}
+//callback to display the retroachievements settings
+void ra_display_cb(settings_t *settings, u16 *fb, bool in_game){
+    char ra_options[4][18] = {
+        {"Retroachievements"},
+        {""},
+        {"Encore"},
+        {"Spectator"}
+    };
+
+    format_text_to_buf("RETROACHIEVEMENTS", 132, 30, 0xFFFF, 0x0000, fb, 390, 512);
+
+    //render retroachievements settings
+    format_text_to_buf(settings->retroachievements ? "Enabled" : "Disabled", 200, 50, 0xFFFF, 0x0000, fb, 390, 512);
+    if(ra_is_logged_in()){
+        format_text_to_buf(ra_get_acc_display_name(), 200, 59, 0xFFFF, 0x0000, fb, 390, 512);
+    }
+    format_text_to_buf(settings->ra_encore ? "Enabled" : "Disabled", 200, 68, 0xFFFF, 0x0000, fb, 390, 512);
+    format_text_to_buf(settings->ra_spectator ? "Enabled" : "Disabled", 200, 77, 0xFFFF, 0x0000, fb, 390, 512);
+
+    if(in_game){
+        format_text_to_buf(ra_options[0], 10, 50, 0xB596, 0x0000, fb, 390, 512);
+    }
+    else if(sel != 0){
+        format_text_to_buf(ra_options[0], 10, 50, 0xFFFF, 0x0000, fb, 390, 512);
+    }
+    else{
+        format_text_to_buf(ra_options[0], 10, 50, 0xE0E0, 0x0000, fb, 390, 512);
+    }
+
+    for(u8 i = 1; i<4; i++){
+        if(in_game){
+            format_text_to_buf(ra_options[i], 10, 59+((i-1)*9), 0xB596, 0x0000, fb, 390, 512);
+        }
+        else if(sel != i){
+            format_text_to_buf(ra_options[i], 10, 59+((i-1)*9), 0xFFFF, 0x0000, fb, 390, 512);
         }
         else{
-            format_text_to_buf(options[i], 10, 115+((i-3)*9), 0xFFFF, 0x0000, fb, 390, 512);
-        }
-        if(!menu && i < 6){
-            format_text_to_buf(options[i], 10, 115+((i-3)*9), 0xB596, 0x0000, fb, 390, 512);
+            format_text_to_buf(ra_options[i], 10, 59+((i-1)*9), 0xE0E0, 0x0000, fb, 390, 512);
         }
     }
 
-    //scroll through the settings
-    if((kHeld & KEY_DDOWN || kHeld & KEY_CPAD_DOWN) && osGetTime() > dp_time + 200 && sel < 6){
-        dp_time = osGetTime();
-        if(!menu && sel == 1){
-            sel += 4;
-        }
-        sel++;
+    if(in_game){
+        format_text_to_buf(ra_is_logged_in() ? "Change Acc." : "Login", 10, 59, 0xB596, 0x0000, fb, 390, 512);
     }
-    if((kHeld & KEY_DUP || kHeld & KEY_CPAD_UP) && osGetTime() > dp_time + 200 && sel > 0){
-        dp_time = osGetTime();
-        if(!menu && sel == 6){
-            sel -= 4;
-        }
-        sel--;
+    else if(sel != 1){
+        format_text_to_buf(ra_is_logged_in() ? "Change Acc." : "Login", 10, 59, 0xFFFF, 0x0000, fb, 390, 512);
     }
-
-    //modify the settings with the left and right buttons/circle pad direction
-    if((kHeld & KEY_DLEFT || kHeld & KEY_CPAD_LEFT) && osGetTime() > dp_time + 200){
-        dp_time = osGetTime();
+    else{
+        format_text_to_buf(ra_is_logged_in() ? "Change Acc." : "Login", 10, 59, 0xE0E0, 0x0000, fb, 390, 512);
+    }
+}
+//callback to set the path settings
+void path_settings_cb(u32 kDown, u32 kHeld, settings_t *settings, bool in_game){
+    if(kDown & KEY_A){
         switch (sel){
             case 0:
-                if(settings->dmg_palette > 0){
-                    settings->dmg_palette--;
-                }
-                else{
-                    settings->dmg_palette = 2;
-                }
-                break;
-            
-            case 1:
-                if(settings->scale > 0){
-                    settings->scale--;
-                }
-                else{
-                    settings->scale = 2;
-                }
-                break;
-            
-            case 2:
-                if(menu){
-                    if(settings->bios > 0){
-                        settings->bios--;
-                    }
-                    else{
-                        settings->bios = 2;
-                    }
-                }
-                break;
-
-            default:
-                break;
-        }
-    }
-    else if((kHeld & KEY_DRIGHT || kHeld & KEY_CPAD_RIGHT) && osGetTime() > dp_time + 200){
-        dp_time = osGetTime();
-        switch (sel){
-            case 0:
-                if(settings->dmg_palette < 2){
-                    settings->dmg_palette++;
-                }
-                else{
-                    settings->dmg_palette = 0;
-                }
-                break;
-
-            case 1:
-                if(settings->scale < 2){
-                    settings->scale++;
-                }
-                else{
-                    settings->scale = 0;
-                }
-                break;
-
-            case 2:
-                if(menu){
-                    if(settings->bios < 2){
-                        settings->bios++;
-                    }
-                    else{
-                        settings->bios = 0;
-                    }
-                }
-                break;
-            
-            default:
-                break;
-        }
-    }
-    else if(kHeld & KEY_A){
-        switch (sel){
-            case 3:
-                start_keyboard(settings->base_path, sizeof(settings->base_path));
+                start_keyboard(settings->base_path, NULL, sizeof(settings->base_path), false);
                 if(strlen(settings->base_path) == 0 || !str_startswith(settings->base_path, "sdmc:/")){
                     snprintf(settings->base_path, sizeof(settings->base_path), "%s", "default");
                 }
                 break;
-            case 4:
-                start_keyboard(settings->save_path, sizeof(settings->save_path));
+            case 1:
+                start_keyboard(settings->save_path, NULL, sizeof(settings->save_path), false);
                 if(strlen(settings->save_path) == 0 || !str_startswith(settings->save_path, "sdmc:/")){
                     snprintf(settings->save_path, sizeof(settings->save_path), "%s", "game");
                 }
                 break;
-            case 5:
-                start_keyboard(settings->state_path, sizeof(settings->state_path));
+            case 2:
+                start_keyboard(settings->state_path, NULL, sizeof(settings->state_path), false);
                 if(strlen(settings->state_path) == 0 || !str_startswith(settings->state_path, "sdmc:/")){
                     snprintf(settings->state_path, sizeof(settings->state_path), "%s", "game");
                 }
                 break;
-            case 6:
-                start_keyboard(settings->screenshot_path, sizeof(settings->screenshot_path));
+            case 3:
+                start_keyboard(settings->screenshot_path, NULL, sizeof(settings->screenshot_path), false);
                 if(strlen(settings->screenshot_path) == 0 || !str_startswith(settings->screenshot_path, "sdmc:/")){
                     snprintf(settings->screenshot_path, sizeof(settings->screenshot_path), "%s", "game");
                 }
@@ -406,6 +463,143 @@ void settings_menu_loop(u32 kHeld, u16 *fb, settings_t *settings, bool menu){
         }
     }
 }
+//callback to display the path settings
+void path_display_cb(settings_t *settings, u16 *fb, bool in_game){
+    char path_options[4][19] = {
+        {"Base path"},
+        {"Save path"},
+        {"State path"},
+        {"Screenshot path"}
+    };
+
+    //if in game allow only screenshot path editing
+    if(in_game){
+        sel = 3;
+    }
+
+    format_text_to_buf("PATHS", 180, 30, 0xFFFF, 0x0000, fb, 390, 512);
+    //render path settings
+    for(u8 i=0; i<4; i++){
+        if(sel == i){
+            format_text_to_buf(path_options[i], 10, 50+(i*9), 0xE0E0, 0x0000, fb, 390, 512);
+        }
+        else{
+            format_text_to_buf(path_options[i], 10, 50+(i*9), 0xFFFF, 0x0000, fb, 390, 512);
+        }
+        if(in_game && i < 3){
+            format_text_to_buf(path_options[i], 10, 50+(i*9), 0xB596, 0x0000, fb, 390, 512);
+        }
+    }
+}
+
+
+void settings_menu_init(C3D_Tex *gb_tex, float *scalex, float *scaley, float *startx, 
+    float *starty, C2D_Image *gb_img, Tex3DS_SubTexture *subtex){
+
+    //set the rendering to enable full screen
+    C3D_TexDelete(gb_tex);
+    C3D_TexInitVRAM(gb_tex, 512, 256, GPU_RGB565);
+    C3D_TexSetFilter(gb_tex, GPU_NEAREST, GPU_NEAREST);
+
+    subtex->width = 400;
+    subtex->height = 240;
+    subtex->left = 0.0f;
+    subtex->top = 1.0f;
+    subtex->right = (400.0f - 0.1f) / 512.0f;
+    subtex->bottom = 1.0f - ((240.0f - 0.1f) / 256.0f);
+
+    gb_img->tex = gb_tex;
+    gb_img->subtex = subtex;
+    *scalex = 1.0f;
+    *scaley = 1.0f;
+    *startx = 0.0f;
+    *starty = 0.0f;
+
+    //reset the current entry
+    sel = 0;
+
+    //init the settings categories
+    categories[0].options_count = 3;
+    categories[0].setting_cb = &emu_settings_cb;
+    categories[0].display_cb = &emu_display_cb;
+    categories[1].options_count = 5;
+    categories[1].setting_cb = &ra_settings_cb;
+    categories[1].display_cb = &ra_display_cb;
+    categories[2].options_count = 4;
+    categories[2].setting_cb = &path_settings_cb;
+    categories[2].display_cb = &path_display_cb;
+}
+
+bool settings_menu_loop(u32 kHeld, u32 kDown, u16 *fb, settings_t *settings, bool menu){
+    static u64 dp_time;
+    static u8 cur_category = 0;
+    static u8 num_options = 3;
+
+    char categories_s[3][19] = {
+        {"Emulation"},
+        {"Retroachievements"},
+        {"Path"}
+    };
+
+    //clear the screen before rendering the menu
+    memset(fb, 0, 512*240*2);
+    format_text_to_buf("SETTINGS", 168, 5, 0xFFFF, 0x0000, fb, 390, 512);
+
+    //if the user is in the category menu show the categories
+    if(cur_category == 0){
+        for(u8 i = 0; i<num_options; i++){
+            if(sel == i){
+                format_text_to_buf(categories_s[i], 10, 50+(i*9), 0xE0E0, 0x0000, fb, 390, 512);
+            }
+            else{
+                format_text_to_buf(categories_s[i], 10, 50+(i*9), 0xFFFF, 0x0000, fb, 390, 512);
+            }
+        }
+    }
+    //otherwise show the options for the current category
+    else{
+        categories[cur_category-1].display_cb(settings, fb, !menu);
+    }
+
+    //scroll through the settings
+    if((kHeld & KEY_DDOWN || kHeld & KEY_CPAD_DOWN) && osGetTime() > dp_time + 200 && sel < (num_options-1)){
+        dp_time = osGetTime();
+        sel++;
+    }
+    if((kHeld & KEY_DUP || kHeld & KEY_CPAD_UP) && osGetTime() > dp_time + 200 && sel > 0){
+        dp_time = osGetTime();
+        sel--;
+    }
+
+    if(cur_category != 0){
+        //execute the set callback for the current category
+        categories[cur_category-1].setting_cb(kDown, kHeld, settings, !menu);
+        //if B is pressed return to the category selection
+        if(kDown & KEY_B){
+            cur_category = 0;
+            sel = 0;
+            num_options = 3;
+        }
+    }
+    else{
+        //if the user is in the category selection and presses A enter the selected category
+        if(kDown & KEY_A){
+            if(cur_category == 0){
+                cur_category = sel+1;
+                sel = 0;
+                num_options = categories[cur_category-1].options_count;
+            }
+        }
+        //if B is pressed tell to the main loop that the menu should be closed
+        else if(kDown & KEY_B){
+            return true;
+        }
+    }
+    //tell the main loop to keep the menu open
+    return false;
+}
+
+/*---------------------------------------------------------RECENTLY PLAYED MENU---------------------------------------------------------*/
 
 char recents[22][262];
 u8 r_count = 0;
@@ -513,7 +707,7 @@ game_entry_t *recent_menu_loop(u32 kHeld, u16 *fb, game_entry_t *game){
     return NULL;
 }
 
-
+/*---------------------------------------------------------ROM SELECTION MENU---------------------------------------------------------*/
 void rom_selection_menu_loop(u32 kDown, u32 kHeld, u16 *fb, char *base_path, char **entries, 
     u32 **offsets, s32 *count, game_entry_t *game, void (*start_rom)(game_entry_t *game)){
     
@@ -643,4 +837,27 @@ void rom_selection_menu_loop(u32 kDown, u32 kHeld, u16 *fb, char *base_path, cha
             entry_offset--;
         }
     }
+}
+
+/*---------------------------------------------------------ACHIEVEMENTS MENU---------------------------------------------------------*/
+
+bool achievements_menu_loop(u32 kHeld){
+    static float draw_y;
+    //draw the achievements menu with the current y offset
+    u32 achievements_num = display_achievements_menu(draw_y);
+    
+    //modify the y offset
+    if(((kHeld & KEY_DDOWN) || (kHeld & KEY_CPAD_DOWN)) && draw_y < (achievements_num * 53.0f)-240.0f){
+        draw_y += 3;
+    }
+    else if(((kHeld & KEY_DUP) || (kHeld & KEY_CPAD_UP)) && draw_y > 0.0f){
+        draw_y -= 3;
+    }
+    //if B is pressed reset the y offset and tell the main loop to stop drawing the achievements menu
+    if(kHeld & KEY_B){
+        draw_y = 0;
+        return false;
+    }
+    //tell the main loop to keep drawing the achievements menu
+    return true;
 }

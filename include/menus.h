@@ -77,8 +77,9 @@ void settings_menu_init(C3D_Tex *gb_tex, float *scalex, float *scaley, float *st
  * @param fb Framebuffer to which the menu shoud be drawn
  * @param settings The active settings object
  * @param menu State of the emulator true in ROM selection menu false in game
+ * @return True if the menu needs to be closed, false otherwise
  */
-void settings_menu_loop(u32 kHeld, u16 *fb, settings_t *settings, bool menu);
+bool settings_menu_loop(u32 kHeld, u32 kDown, u16 *fb, settings_t *settings, bool menu);
 /**
  * Prepares the screen for menu rendering and inits the necessary variables for the recently played menu
  * @param gb_tex Pointer to Citro3D texture used by Citro2D
@@ -100,7 +101,7 @@ void recent_menu_init(C3D_Tex *gb_tex, float *scalex, float *scaley, float *star
  */
 game_entry_t *recent_menu_loop(u32 kHeld, u16 *fb, game_entry_t *game);
 /**
- * Loop for the ROM selection menu, handles, displaying and loading games and directories
+ * Loop for the ROM selection menu, handles displaying and loading games and directories
  * @param kDown Bitmask containing all the newly pressed buttons
  * @param kHeld Bitmask containing all the buttons already pressed for at least one frame
  * @param fb Framebuffer in which the menu shoud be drawn
@@ -113,6 +114,12 @@ game_entry_t *recent_menu_loop(u32 kHeld, u16 *fb, game_entry_t *game);
  */
  void rom_selection_menu_loop(u32 kDown, u32 kHeld, u16 *fb, char *base_path, char **entries, 
     u32 **offsets, s32 *count, game_entry_t *game, void (*start_rom)(game_entry_t *game));
+/**
+ * Loop for the Achievements menu, handles y offset calculation and displaing the menu itself.
+ * @param kHeld The buttons held for more than a frame.
+ * @return True if the menu should be kept open, false otherwise.
+ */
+bool achievements_menu_loop(u32 kHeld);
 
 /**
  * Create a message to show on the top screen

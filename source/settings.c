@@ -26,15 +26,9 @@ char color_modes[3][14] = {
 	{"Pocket Grey"},
 	{"GBC Colors "}
 };
-char bootrom_opt[3][5] = {
-    {"NONE"},
-    {"DMG "},
-    {"GBC "}
-};
-
 
 /**
- * Convert a given string to a uint8, fails if the string contains anything but numbers, a space and a newline
+ * Convert a given string to a uint8, fails if the string contains anything but numbers, a space or a newline
  */
 u8 strtouint8(char *value){
 	u8 final_val = 0;
@@ -93,6 +87,28 @@ u8 read_settings(settings_t *settings){
 
         /*check if the current line starts with a settings label, if it does find the position of the '=' and from it the start of the setting value,
         then remove any possible newline character; process the value and modify the corresponding setting accordingly*/
+        if(str_startswith(line, "retroachievements")){
+            for(int i=0; i<strlen(line); i++){
+                if(line[i] == '='){
+                    eq_pos = i;
+                }
+                if((eq_pos)&&(i>eq_pos)&&(line[i]!=' ')){
+                    v_start = i;
+                    break;
+                }
+            }
+            strcpy(value, line+v_start);
+            if(str_endswith(value, "\r\n")){
+                    value[strlen(value)-2] = '\0';
+                }
+            else if(str_endswith(value, "\n")){
+                value[strlen(value)-1] = '\0';
+            }
+            settings->retroachievements = strtouint8(value);
+            if(settings->retroachievements > 1){
+                settings->retroachievements = 1;
+            }
+        }
         if(str_startswith(line, "screenshot_path")){
             for(int i=0; i<strlen(line); i++){
                 if(line[i] == '='){
@@ -135,6 +151,29 @@ u8 read_settings(settings_t *settings){
                 if(!strcmp(value, color_modes[i])){
                     settings->dmg_palette = i;
                 }
+            }
+        }
+
+        if(str_startswith(line, "ra_spectator")){
+            for(int i=0; i<strlen(line); i++){
+                if(line[i] == '='){
+                    eq_pos = i;
+                }
+                if((eq_pos)&&(i>eq_pos)&&(line[i]!=' ')){
+                    v_start = i;
+                    break;
+                }
+            }
+            strcpy(value, line+v_start);
+            if(str_endswith(value, "\r\n")){
+                    value[strlen(value)-2] = '\0';
+                }
+            else if(str_endswith(value, "\n")){
+                value[strlen(value)-1] = '\0';
+            }
+            settings->ra_spectator = strtouint8(value);
+            if(settings->ra_spectator > 1){
+                settings->ra_spectator = 1;
             }
         }
 
@@ -183,6 +222,28 @@ u8 read_settings(settings_t *settings){
             }
         }
 
+        if(str_startswith(line, "ra_encore")){
+            for(int i=0; i<strlen(line); i++){
+                if(line[i] == '='){
+                    eq_pos = i;
+                }
+                if((eq_pos)&&(i>eq_pos)&&(line[i]!=' ')){
+                    v_start = i;
+                    break;
+                }
+            }
+            strcpy(value, line+v_start);
+            if(str_endswith(value, "\r\n")){
+                    value[strlen(value)-2] = '\0';
+                }
+            else if(str_endswith(value, "\n")){
+                value[strlen(value)-1] = '\0';
+            }
+            settings->ra_encore = strtouint8(value);
+            if(settings->ra_encore > 1){
+                settings->ra_encore = 1;
+            }
+        }
 
         if(str_startswith(line, "base_path")){
             for(int i=0; i<strlen(line); i++){
@@ -267,6 +328,9 @@ u8 write_settings(settings_t *settings){
     fprintf(fptr, "dmg_color_mode = %s\n", color_modes[settings->dmg_palette]);
     fprintf(fptr, "screen_scale = %d\n", settings->scale);
     fprintf(fptr, "bios = %d\n", settings->bios);
+    fprintf(fptr, "retroachievements = %d\n", settings->retroachievements);
+    fprintf(fptr, "ra_encore = %d\n", settings->ra_encore);
+    fprintf(fptr, "ra_spectator = %d\n", settings->ra_spectator);
     fprintf(fptr, "base_path = %s\n", strlen(settings->base_path) > 0 ? settings->base_path : "default");
     fprintf(fptr, "save_path = %s\n", strlen(settings->save_path) > 0 ? settings->save_path : "game");
     fprintf(fptr, "state_path = %s\n", strlen(settings->state_path) > 0 ? settings->state_path : "game");

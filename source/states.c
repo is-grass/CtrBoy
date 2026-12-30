@@ -20,6 +20,7 @@
 
 #include "states.h"
 #include "rtc_types.h"
+#include "cheevos.h"
 
 //save state section sizes
 static u32 gb_size = 49972;
@@ -37,8 +38,8 @@ s8 state_bios_type(char *path){
         return -1;
     }
 
-    //if the file is smaller or bigger than expected return an error
-    if((st.st_size < gb_size+apu_size+sram_size+sizeof(bios_footer_t)+sizeof(rtc_footer)) || (st.st_size > gb_size+apu_size+sram_size+sizeof(bios_footer_t)+sizeof(rtc_footer))){
+    //if the file is smaller than expected return an error
+    if(st.st_size < gb_size+apu_size+sram_size+sizeof(bios_footer_t)+sizeof(rtc_footer)){
         return -1;
     }
 
@@ -73,11 +74,36 @@ s8 state_bios_type(char *path){
     return -1;
 }
 
+/**
+ * Get the offset at which the emulator state starts
+ */
+u32 get_emu_state_offset(FILE *fptr){
+    char magic[4];
+    size_t r_r;
+    size_t rc_buf_size;
+    //try to read the magic
+    r_r = fread(magic, sizeof(u8), sizeof(magic), fptr);
+    if(r_r < sizeof(magic) || memcmp(magic, "RCHV", 4)){
+        return 0;
+    }
+    //try to read the size if not found return the current offset
+    r_r = fread(&rc_buf_size, sizeof(u8), sizeof(rc_buf_size), fptr);
+    if(r_r < sizeof(rc_buf_size)){
+        return 4;
+    }
+    //return the offset
+    return rc_buf_size + sizeof(magic) + sizeof(rc_buf_size);
+}
+
 u8 save_state(char *path, u8 *gb, u8 *apu, u8 *sram, u8 bios){
     FILE *fptr = fopen(path, "wb");
     if(fptr == NULL){
         return 1;
     }
+
+    //save the rcheevos state to the start of the file
+    save_rcheevos_state(fptr);
+
     //save the emulator context
     size_t gbfw_s = fwrite(gb, sizeof(u8), gb_size, fptr);
     if(gbfw_s < gb_size){
@@ -128,8 +154,10 @@ u8 save_state(char *path, u8 *gb, u8 *apu, u8 *sram, u8 bios){
 }
 
 u8 load_state(char *path, u8 *gb, u8 *apu, u8 *sram, u8 bios){
+    struct stat st;
+    stat(path, &st);
     //check if the file exists
-    if(access(path, F_OK)){
+    if(stat(path, &st)){
         return 2;
     }
 
@@ -145,6 +173,17 @@ u8 load_state(char *path, u8 *gb, u8 *apu, u8 *sram, u8 bios){
         return 1;
     }
     
+    u32 emu_st_off = get_emu_state_offset(fptr);
+
+    //if the state size is wrong report an error
+    if((st.st_size-emu_st_off) != gb_size+apu_size+sram_size+sizeof(bios_footer_t)+sizeof(rtc_footer)){
+        fclose(fptr);
+        return 1;
+    }
+
+    //move the file pointer to the start of the emulator state
+    fseek(fptr, emu_st_off, SEEK_SET);
+
     //load the emulator context
     size_t gbfr_s = fread(gb, sizeof(u8), gb_size, fptr);
     if(gbfr_s < gb_size){
@@ -165,6 +204,11 @@ u8 load_state(char *path, u8 *gb, u8 *apu, u8 *sram, u8 bios){
         fclose(fptr);
         return 1;
     }
+
+    //move the pointer to the rcheevos state
+    fseek(fptr, 0, SEEK_SET);
+    //load the rcheevos state
+    u8 rc_r = load_rcheevos_state(fptr);
 
     int fc_s = fclose(fptr);
     if(fc_s < 0){

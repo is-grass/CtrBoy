@@ -56,6 +56,8 @@ void audio_write(u16 addr, u8 val);
 #include "bootrom.h"
 #include "recent.h"
 #include "sram.h"
+#include "cheevos.h"
+#include "rc_client.h"
 
 //emulator vars
 static u8 ram[32768];
@@ -83,7 +85,8 @@ float starty = 0.0f;
 menu_message_t message;
 
 static settings_t settings = {
-    .scale = 1
+    .scale = 1,
+    .retroachievements = 1
 };
 bool bios_loaded = false;
 
@@ -108,6 +111,7 @@ bool savestate_menu = false;
 bool save = false;
 bool load = false;
 bool recent_menu = false;
+bool achievements_menu = false;
 
 bool audio_enabled = false;
 
@@ -219,6 +223,127 @@ void audio_write(u16 addr, u8 val)
 void gb_error(struct gb_s *gb, const enum gb_error_e gb_err, const uint16_t val)
 {
 	abort();
+}
+
+/**
+ * Convert the real address to a virtual read and pass the data to rcheevos
+ */
+static uint32_t rcheevos_read_memory(uint32_t address, uint8_t* buffer, uint32_t num_bytes, rc_client_t* client){
+    //rom bank 0
+    if(address >= 0x0000 && address <= 0x3FFF){
+        memcpy(buffer, rom+address, num_bytes);
+        return num_bytes;
+    }
+    //current rom bank
+    else if(address >= 0x4000 && address <= 0x7FFF){
+        uint32_t offset = (gb.selected_rom_bank * 0x4000) + (address - 0x4000);
+        memcpy(buffer, rom+offset, num_bytes);
+        return num_bytes;
+    }
+
+    //vram bank 0
+    else if(address >= 0x8000 && address <= 0x9FFF){
+        uint32_t offset = address - 0x8000;
+        if(offset + num_bytes <= sizeof(gb.vram)){
+            memcpy(buffer, gb.vram+offset, num_bytes);
+            return num_bytes;
+        }
+        else if(offset < sizeof(gb.vram)){
+            memcpy(buffer, gb.vram+offset, sizeof(gb.vram)-offset);
+            return sizeof(gb.vram)-offset;
+        }
+        return 0;
+    }
+
+    //cart ram bank 0
+    else if(address >= 0xA000 && address <= 0xBFFF){
+        uint32_t offset = address - 0xA000;
+        size_t save_size = gb_get_save_size(&gb);
+        size_t bank0_size = (save_size < 0x2000) ? save_size : 0x2000;
+        if(bank0_size > 0){
+            if(offset + num_bytes <= bank0_size){
+                memcpy(buffer, ram+offset, num_bytes);
+                return num_bytes;
+            }
+            else if(offset < bank0_size){
+                memcpy(buffer, ram+offset, bank0_size-offset);
+                return bank0_size-offset;
+            }
+        }
+        return 0;
+    }
+
+    //wram bank 0
+    else if(address >= 0xC000 && address <= 0xCFFF){
+        uint32_t offset = address - 0xC000;
+        memcpy(buffer, gb.wram+offset, num_bytes);
+        return num_bytes;
+    }
+
+    //wram bank 1
+    else if(address >= 0xD000 && address <= 0xDFFF){
+        uint32_t offset = (address - 0xD000) + 0x1000;
+        memcpy(buffer, gb.wram+offset, num_bytes);
+        return num_bytes;
+    }
+
+    //echo ram
+    else if(address >= 0xE000 && address <= 0xFDFF){
+        uint32_t offset = address - 0xE000;
+        memcpy(buffer, gb.wram+offset, num_bytes);
+        return num_bytes;
+    }
+
+    //sprite ram
+    else if(address >= 0xFE00 && address <= 0xFE9F){
+        uint32_t offset = address - 0xFE00;
+        memcpy(buffer, gb.oam+offset, num_bytes);
+        return num_bytes;
+    }
+
+    //unused
+    else if(address >= 0xFEA0 && address <= 0xFEFF) {
+        uint32_t available = 0xFF00 - address;
+        uint32_t to_fill = (num_bytes < available) ? num_bytes : available;
+        memset(buffer, 0xFF, to_fill);
+        return to_fill;
+    }
+
+    //hram
+    else if(address >= 0xFF00 && address <= 0xFFFF){
+        uint32_t offset = address - 0xFF00;
+        memcpy(buffer, gb.hram_io+offset, num_bytes);
+        return num_bytes;
+    }
+
+    //wram banks 2-7
+    else if(address >= 0x10000 && address <= 0x15FFF){
+        uint32_t offset = 0x2000 + (address - 0x10000);
+        memcpy(buffer, gb.wram+offset, num_bytes);
+        return num_bytes;
+    }
+
+    //cart ram banks 1-15
+    else if(address >= 0x16000 && address <= 0x33FFF){
+        uint32_t offset = 0x2000 + (address - 0x16000);
+        size_t save_size = gb_get_save_size(&gb);
+
+        if(save_size > 0){
+            if(offset + num_bytes <= save_size){
+                memcpy(buffer, ram + offset, num_bytes);
+                return num_bytes;
+            }
+            else if(offset < save_size){
+                memcpy(buffer, ram + offset, save_size - offset);
+                return save_size - offset;
+            }
+        }
+        return 0;
+    }
+
+    else{
+        return 0;
+    }
 }
 
 // Palette used by DMG games
@@ -470,6 +595,7 @@ C2D_Sprite exit_i;
 C2D_Sprite screen_shot;
 C2D_Sprite save_state_i;
 C2D_Sprite load_state_i;
+C2D_Sprite achievements_i;
 
 //Load and prepare all the bottom screen icons
 void init_icons(){
@@ -481,19 +607,22 @@ void init_icons(){
     C2D_SpriteFromSheet(&screen_shot, icons, 3);
     C2D_SpriteFromSheet(&save_state_i, icons, 4);
     C2D_SpriteFromSheet(&load_state_i, icons, 5);
+    C2D_SpriteFromSheet(&achievements_i, icons, 6);
 
     C2D_SpriteSetCenter(&settings_i, 0.0f, 0.0f);
     C2D_SpriteSetPos(&settings_i, 278.0f, 198.0f);
     C2D_SpriteSetCenter(&play_pause, 0.0f, 0.0f);
-    C2D_SpriteSetPos(&play_pause, 117.0f, 70.0f);
+    C2D_SpriteSetPos(&play_pause, 113.0f, 70.0f);
     C2D_SpriteSetCenter(&exit_i, 0.0f, 0.0f);
-    C2D_SpriteSetPos(&exit_i, 117.0f, 123.0f);
+    C2D_SpriteSetPos(&exit_i, 113.0f, 123.0f);
     C2D_SpriteSetCenter(&screen_shot, 0.0f, 0.0f);
     C2D_SpriteSetPos(&screen_shot, 10.0f, 198.0f);
     C2D_SpriteSetCenter(&save_state_i, 0.0f, 0.0f);
     C2D_SpriteSetPos(&save_state_i, 10.0f, 10.0f);
     C2D_SpriteSetCenter(&load_state_i, 0.0f, 0.0f);
     C2D_SpriteSetPos(&load_state_i, 278.0f, 10.0f);
+    C2D_SpriteSetCenter(&achievements_i, 0.0f, 0.0f);
+    C2D_SpriteSetPos(&achievements_i, 144.0f, 198.0f);
 }
 
 //set the subtexture values for full screen "menu" mode
@@ -665,6 +794,18 @@ void apply_settings(bool menu, char *base_path, u16 base_path_lenght){
             starty = 0.0f;
         }
     }
+
+    //if Retroachievements is enabled start it and adjust encore and spectator settings
+    if(settings.retroachievements){
+        init_rcheevos(&rcheevos_read_memory);
+        set_encore_mode(settings.ra_encore);
+        set_spectator_mode(settings.ra_spectator);
+    }
+    //if Retroachievements was just disabled logout from the account and free it's resources
+    else if(ra_is_logged_in()){
+        ra_logout();
+        shutdown_retroachievements_client();
+    }
 }
 
 //prepare rendering for menus and clear sram, emulator and apu contexts
@@ -714,6 +855,11 @@ void start_rom(game_entry_t *game){
         
         //start the emulator
         init_emul(audio_enabled);
+
+        //identify and load the game to Retroachievements
+        if(settings.retroachievements){
+            ra_load_game(rom, st.st_size);
+        }
 
         write_recent(full_path);
 
@@ -796,13 +942,17 @@ int main(int argc, char **argv){
     gb_img.tex = &gb_tex;
     gb_img.subtex = &subtex;
 
-    
     init_icons();
 
     while(aptMainLoop()){
         //run a full gb/gbc frame
-        if(!menu && !paused && !savestate_menu && !settings_menu){
+        if(!menu && !paused && !savestate_menu && !settings_menu && !achievements_menu){
             gb_run_frame_dualfetch(&gb);
+        }
+
+        //tick rcheevos
+        if(settings.retroachievements){
+            update_rcheevos((!menu && !paused && !savestate_menu && !settings_menu && !achievements_menu));
         }
 
         //read input data to pass it to games/menus
@@ -818,12 +968,12 @@ int main(int argc, char **argv){
         /*-------ROM SELECTION MENU END-------*/
         
         //pass button data to the emulator
-        if(!menu && !paused && !savestate_menu && !settings_menu){
+        if(!menu && !paused && !savestate_menu && !settings_menu && !achievements_menu){
             emu_read_buttons(kDown, kHeld);
         }
 
         //fill the dsp audio buffers with audio from the emulator
-        if(audio_enabled && !menu && !paused && !savestate_menu && !settings_menu){
+        if(audio_enabled && !menu && !paused && !savestate_menu && !settings_menu && ! achievements_menu){
             fill_audio();
         }
 
@@ -831,8 +981,18 @@ int main(int argc, char **argv){
         //if we are in game and the play pause button gets pressed pause emulation, clear the screen and print pause on it
         //if the emulation was already paused resume
         if(sprite_touched(&play_pause) && !menu && !settings_menu && !savestate_menu && (osGetTime() > p_time + 500)){
-            p_time = osGetTime();
-            paused = !paused;
+            if(settings.retroachievements){
+                if(rcheevos_can_pause()){
+                    p_time = osGetTime();
+                    paused = !paused;
+                }
+            }
+            else{
+                p_time = osGetTime();
+                paused = !paused;
+            }
+        }
+        if(paused){
             memset(gb_fb, 0, 256*256*sizeof(u16));
             format_text_to_buf("PAUSE", 60, 68, 0xFFFF, 0x0000, gb_fb, 160, 256);
         }
@@ -867,6 +1027,10 @@ int main(int argc, char **argv){
             //save the sram and, if needed, rtc data to the SD
             u8 s_suc = save_sram(full_path, sizeof(full_path), gb_get_save_size(&gb), ram, &save_rtc);
 
+            //unload retroachievements game
+            if(settings.retroachievements){
+                ra_unload_game();
+            }
             //prepare rendering for full screen and clear emulator contexts and buffers
             return_to_menu();
             //start menu rendering
@@ -874,6 +1038,15 @@ int main(int argc, char **argv){
         }
 
         /*-------SECONDARY MENUS LOGIC IN menus.c-------*/
+
+        //if Y or the achievements icon are pressed start displaying the achievement list
+        if((!menu && !paused && !savestate_menu && !settings_menu && !achievements_menu) && settings.retroachievements && 
+            (kDown & KEY_Y || sprite_touched(&achievements_i))){
+            if(rcheevos_can_pause()){
+                load_achievements_menu();
+                achievements_menu = true;
+            }
+        }
 
         //when Y is pressed in the main menu start the recently played menu
         if(menu && !settings_menu && (kHeld & KEY_Y)){
@@ -895,17 +1068,25 @@ int main(int argc, char **argv){
         }
 
         //if the settings icon gets pressed start the settings menu and clear the screen
-        if(sprite_touched(&settings_i) && !recent_menu){
-            settings_menu_init(&gb_tex, &scalex, &scaley, &startx, &starty, &gb_img, &subtex);
-            memset(gb_fb, 0, sizeof(gb_fb));
-            settings_menu = true;
+        if(sprite_touched(&settings_i) && !recent_menu && !achievements_menu){
+            if(settings.retroachievements){
+                if(rcheevos_can_pause()){
+                    settings_menu_init(&gb_tex, &scalex, &scaley, &startx, &starty, &gb_img, &subtex);
+                    memset(gb_fb, 0, sizeof(gb_fb));
+                    settings_menu = true;
+                }
+            }
+            else{
+                settings_menu_init(&gb_tex, &scalex, &scaley, &startx, &starty, &gb_img, &subtex);
+                memset(gb_fb, 0, sizeof(gb_fb));
+                settings_menu = true;
+            }
         }
 
         //while the settings menu is active
         if(settings_menu){
             //execute the menu's logic
-            settings_menu_loop(kHeld, gb_fb, &settings, menu);
-            if(kDown & KEY_B){
+            if(settings_menu_loop(kHeld, kDown, gb_fb, &settings, menu)){
                 if(!menu){
                     //if the B button gets pressed while in game, save and apply all settings, then return to game
                     write_settings(&settings);
@@ -929,7 +1110,8 @@ int main(int argc, char **argv){
         }
 
         //if one of the save state icons gets pressed
-        if(!savestate_menu && !menu && !settings_menu && (sprite_touched(&save_state_i) || sprite_touched(&load_state_i))){
+        if(!savestate_menu && !menu && !settings_menu && !achievements_menu &&
+            (sprite_touched(&save_state_i) || (sprite_touched(&load_state_i) && !ra_is_hardcore_enabled())) && rcheevos_can_pause()){
             //if it is save state enable saving logic
             if(sprite_touched(&save_state_i)){
                 save = true;
@@ -1111,7 +1293,22 @@ int main(int argc, char **argv){
         C2D_TargetClear(top, C2D_Color32f(0.15f, 0.15f, 0.15f, 1.0f));
         //draw frame data from vram to screen
         C2D_SceneBegin(top);
-        C2D_DrawImageAt(gb_img, startx, starty, 0.5f, NULL, scalex, scaley);
+        //if the achievements list is open render it
+        if(achievements_menu){
+            bool keep_open = achievements_menu_loop(kHeld);
+            //if the user pressed B close the list
+            if(!keep_open){
+                close_achievements_menu();
+                achievements_menu = false;
+            }
+        }
+        //render the emulator and the Retroachievements widgets
+        else{
+            C2D_DrawImageAt(gb_img, startx, starty, 0.0f, NULL, scalex, scaley);
+            if(settings.retroachievements){
+                rc_draw_widgets();
+            }
+        }
         
         //clear bottom screen then draw all the buttons
         C2D_TargetClear(bottom, C2D_Color32f(0.15f, 0.15f, 0.15f, 1.0f));
@@ -1124,6 +1321,7 @@ int main(int argc, char **argv){
         C2D_DrawSprite(&screen_shot);
         C2D_DrawSprite(&save_state_i);
         C2D_DrawSprite(&load_state_i);
+        C2D_DrawSprite(&achievements_i);
 
         //end the current frame
         C3D_FrameEnd(0);
@@ -1158,6 +1356,7 @@ int main(int argc, char **argv){
     free(bootrom);
     free(rom);
     //free all allocated buffers and services
+    shutdown_retroachievements_client();
     C2D_SpriteSheetFree(icons);
     C3D_TexDelete(&gb_tex);
     linearFree(gb_fb);

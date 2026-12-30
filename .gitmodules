@@ -1,3 +1,6 @@
 [submodule "minigb_apu"]
 	path = minigb_apu
 	url = https://github.com/deltabeard/minigb_apu.git
+[submodule "rcheevos"]
+	path = rcheevos
+	url = https://github.com/RetroAchievements/rcheevos.git

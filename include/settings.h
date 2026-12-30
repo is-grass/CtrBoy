@@ -29,6 +29,9 @@ typedef struct{
     u8 dmg_palette;
     u8 scale;
     u8 bios;
+    u8 retroachievements;
+    u8 ra_encore;
+    u8 ra_spectator;
     char base_path[262];
     char save_path[262];
     char state_path[262];

@@ -27,6 +27,8 @@
 /**
  * Launches the 3DS system keyboard and writes the entered text into the given buffer
  * @param text_buf Buffer holding the optional initial text, where the resulting text will be stored
+ * @param placeholder Buffer containing the placeholder text, might be NULL if no placeholder text has to be displayed
  * @param buf_size Size of the text buffer
+ * @param password Enable or disable char hiding
  */
-void start_keyboard(char *text_buf, size_t buf_size);
+void start_keyboard(char *text_buf, char *placeholder, size_t buf_size, bool password);

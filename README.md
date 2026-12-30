@@ -10,6 +10,7 @@ CtrBoy supports various features including:
 - Game screenshots in PNG format.
 - Multiple color modes for DMG games.
 - Multiple scaling modes.
+- RetroAchievements support.
 
 ## Setup
 ### Installation
@@ -44,7 +45,8 @@ CtrBoy supports various features including:
 ### Game
 - `A`, `B`, `D-Pad`, `Circle Pad`, `START` and `SELECT` Control the game.
 - `X` Close the app.
-- `Touch Screen` Pause or stop emulation, go to settings, take a screenshot, save-load a state.
+- `Y` Open the achievements list.
+- `Touch Screen` Pause or stop emulation, go to settings, take a screenshot, save-load a state, open the achievements list.
 
 ## Settings
 When first booted CtrBoy will automatically create the `sdmc:/CtrBoy/settings.toml` file to store settings. If wanted it can be edited directly from the settings menu or manually from a computer.\
@@ -67,9 +69,9 @@ Dependencies:
 - [makerom](https://github.com/3DSGuy/Project_CTR)
 - [bannertool](https://github.com/diasurgical/bannertool/)
 
-After installing devkitARM install the needed portlib with:
+After installing devkitARM install the needed portlibs with:
 ```
-(dkp-)pacman -S 3ds-libpng
+(dkp-)pacman -S 3ds-libpng 3ds-curl
 ```
 Copy makerom and bannertool to `/opt/devkitpro/tools/bin` on Linux or `C:\devkitPro\tools\bin` on Windows.
 
@@ -87,7 +89,8 @@ If you get errors make shure that you have the necessary devkitPro directories i
 
 ## Credits
 - **Emulation Core:** [Walnut-CGB](https://github.com/Mr-PauI/Walnut-CGB) by [Mr-PauI](https://github.com/Mr-PauI), based on [Peanut-GB](https://github.com/deltabeard/Peanut-GB) by [deltabeard](https://github.com/deltabeard) (Mahyar Koshkouei).
-- **APU Emulation:** [minigb-apu](https://github.com/deltabeard/minigb_apu) by deltabeard.
+- **APU Emulation:** [minigb-apu](https://github.com/deltabeard/minigb_apu) by deltabeard, based on [MiniGBS](https://github.com/baines/MiniGBS) by [Alex Baines](https://github.com/baines).
+- **RetroAchievements support:** [rcheevos](https://github.com/RetroAchievements/rcheevos) by the [RetroAchievements](https://github.com/RetroAchievements) team and all the [contributors](https://github.com/RetroAchievements/rcheevos/graphs/contributors?all=1).
 
 
 ## Disclaimer

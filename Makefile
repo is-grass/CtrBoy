@@ -33,9 +33,9 @@ include $(DEVKITARM)/3ds_rules
 #---------------------------------------------------------------------------------
 TARGET		:=	$(notdir $(CURDIR))
 BUILD		:=	build
-SOURCES		:=	source minigb_apu
+SOURCES		:=	source minigb_apu rcheevos/src/api rcheevos/src/client rcheevos/src/hash rcheevos/src/runtime rcheevos/src/util 
 DATA		:=	data
-INCLUDES	:=	include minigb_apu
+INCLUDES	:=	include minigb_apu rcheevos/include rcheevos/src/api rcheevos/src/client rcheevos/src/hash rcheevos/src/runtime rcheevos/src/util
 GRAPHICS	:=	gfx
 #GFXBUILD	:=	$(BUILD)
 ROMFS		:=	romfs
@@ -49,7 +49,7 @@ ICON := meta/icon.png
 #---------------------------------------------------------------------------------
 # options for code generation
 #---------------------------------------------------------------------------------
-ARCH	:=	-march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
+ARCH	:=	-march=armv6k -mtune=mpcore -mfpu=vfpv2 -mfloat-abi=hard -mtp=soft
 
 CFLAGS	:=	-g -Wall -O3 -mword-relocations \
 			-ffunction-sections \
@@ -57,14 +57,14 @@ CFLAGS	:=	-g -Wall -O3 -mword-relocations \
 			-finline-functions \
 			$(ARCH)
 
-CFLAGS	+=	$(INCLUDE) -D__3DS__ -DMINIGB_APU_AUDIO_FORMAT_S16SYS
+CFLAGS	+=	$(INCLUDE) -D__3DS__ -DMINIGB_APU_AUDIO_FORMAT_S16SYS -DRC_CLIENT_SUPPORTS_HASH -DNDEBUG
 
 CXXFLAGS	:= $(CFLAGS) -fno-rtti -fno-exceptions -std=gnu++11
 
 ASFLAGS	:=	-g $(ARCH)
 LDFLAGS	=	-specs=3dsx.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
 
-LIBS	:= -lpng -lz -lcitro2d -lcitro3d -lctru -lm
+LIBS	:= -lcurl -lmbedtls -lmbedx509 -lmbedcrypto -lpng -lz -lcitro2d -lcitro3d -lctru -lm
 
 #---------------------------------------------------------------------------------
 # list of directories containing libraries, this must be the top level containing
@@ -125,6 +125,9 @@ endif
 #---------------------------------------------------------------------------------
 
 export OFILES_SOURCES 	:=	$(CPPFILES:.cpp=.o) $(CFILES:.c=.o) $(SFILES:.s=.o)
+
+RCHEEVOS_CFILES := $(foreach dir,$(filter rcheevos/%,$(SOURCES)),$(notdir $(wildcard $(dir)/*.c)))
+export RCHEEVOS_OFILES := $(RCHEEVOS_CFILES:.c=.o)
 
 export OFILES_BIN	:=	$(addsuffix .o,$(BINFILES)) \
 			$(PICAFILES:.v.pica=.shbin.o) $(SHLISTFILES:.shlist=.shbin.o) \
@@ -204,6 +207,8 @@ else
 $(OUTPUT).3dsx	:	$(OUTPUT).elf $(_3DSXDEPS)
 
 $(OFILES_SOURCES) : $(HFILES)
+
+$(RCHEEVOS_OFILES): CFLAGS += -Wno-error=incompatible-pointer-types -DRC_CLIENT_SUPPORTS_HASH
 
 $(OUTPUT).elf	:	$(OFILES)
 
